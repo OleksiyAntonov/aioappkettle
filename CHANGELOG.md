@@ -12,3 +12,8 @@ The format follows
 [versioning strategy](docs/versioning.md).
 
 ## [Unreleased]
+
+### Fixed
+
+- The documentation uses the available width on desktop without changing
+  the mobile layout.

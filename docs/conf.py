@@ -33,4 +33,5 @@ html_theme = "furo"
 html_title = "aioappkettle"
 html_show_sourcelink = False
 html_copy_source = False
+html_static_path = ["_static"]
 html_css_files = ["custom.css"]

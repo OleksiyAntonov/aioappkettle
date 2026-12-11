@@ -4,6 +4,10 @@
  */
 
 @media (min-width: 67.01em) {
+  .main {
+    min-width: 0;
+  }
+
   .content {
     flex: 1 1 auto;
     min-width: 0;
