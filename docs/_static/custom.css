@@ -1,0 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+@media (min-width: 67.01em) {
+  .content {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+  }
+}
