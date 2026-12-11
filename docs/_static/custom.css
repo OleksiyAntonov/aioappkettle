@@ -4,6 +4,11 @@
  */
 
 @media (min-width: 67.01em) {
+  .sidebar-drawer {
+    flex-shrink: 0;
+    width: 15em;
+  }
+
   .main {
     min-width: 0;
   }
