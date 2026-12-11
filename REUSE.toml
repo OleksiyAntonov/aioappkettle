@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+# SPDX-License-Identifier: Apache-2.0
+version = 1
+
+[[annotations]]
+path = [
+  "**/*.json",
+  "src/aioappkettle/py.typed",
+  "uv.lock",
+  "NOTICE",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Oleksiy Antonov"
+SPDX-License-Identifier = "Apache-2.0"

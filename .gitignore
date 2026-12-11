@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+# SPDX-License-Identifier: Apache-2.0
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+docs/_build/
+dist/
+build/
+*.egg-info/
+.DS_Store
+
+# Discovery captures (never commit, NFR-SEC-003)
+captures/
+*.capture.jsonl

@@ -1,0 +1,81 @@
+<!--
+SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# aioappkettle — Requirements specification
+
+| Item | Value |
+| --- | --- |
+| Document | Requirements specification overview |
+| Product | `aioappkettle` library |
+| Version | 0.1 (draft) |
+| Author | Oleksiy Antonov |
+| Related | [Design](../design.md) |
+
+## Purpose
+
+This repository specifies the software requirements of the `aioappkettle`
+library. Each requirement has a stable ID and is traced to design elements
+and verification in the Traceability section of its own document. The
+[traceability matrix](traceability.md) is generated from these sections.
+
+## Documents
+
+| Document | Content | ID prefixes |
+| --- | --- | --- |
+| [Functional](functional.md) | Behaviour of the library. | `FR-LIB` |
+| [Non-functional](non-functional.md) | Timing limits of the library. | `NFR-PERF` |
+| [Safety constraints](safety-constraints.md) | System safety requirements the library implements, with their library mechanisms. | — |
+| [Constraints and assumptions](constraints.md) | Device and environment facts the requirements rely on. | — |
+| [Writing requirements](writing.md) | Quality checklist and EARS sentence templates for new and changed requirements. | — |
+| [Traceability matrix](traceability.md) | Generated requirement → source → design → verification matrix. | — |
+
+```{toctree}
+:hidden:
+
+functional
+non-functional
+safety-constraints
+constraints
+writing
+traceability
+```
+
+## Ownership
+
+The library is a component of the AppKettle system. The system level is
+owned by the system repository
+[`ha-appkettle`](https://github.com/OleksiyAntonov/ha-appkettle):
+stakeholder needs (`STK`), safety requirements (`SR`) and the remaining
+quality, security and legal requirements. Those documents live there and are not copied here.
+
+- Every requirement in this repository has the `Owner` value `Library`.
+- The `Source` column cites system stakeholder needs (`STK-*`); they
+  are not validated against a local document.
+- System safety requirements constrain the library; the
+  [safety constraints](safety-constraints.md) map them to library mechanisms
+  without creating new IDs.
+- `make traceability` also writes `src/aioappkettle/requirements.json`.
+  The manifest ships in the package; the system repository reads it to show
+  library requirements and their stakeholder coverage in its own matrix.
+
+IDs are never renumbered or reused, including when a requirement moves
+between repositories.
+
+## Requirement attributes
+
+| Attribute | Values |
+| --- | --- |
+| Priority | Must, Should, Could |
+| Verification | T = test, I = inspection, A = analysis, D = demonstration |
+| Status | Draft, Implemented, Verified, Open (blocked by an open point), Rejected, Obsolete |
+
+## Definitions
+
+| Term | Meaning |
+| --- | --- |
+| Across | Inner binary protocol layer carried in the `data2` JSON field. |
+| Wire frame | Outer frame `##00<len>{json}&&` on TCP port 6002. |
+| IMEI | Device identifier reported by the kettle. |
+| Non-idempotent command | Command whose repetition changes the outcome (for example boil). |

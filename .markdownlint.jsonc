@@ -1,0 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+// SPDX-License-Identifier: Apache-2.0
+// Shared by the VS Code markdownlint extension and markdownlint-cli2.
+{
+  "default": true,
+  // Wrap prose at 80 characters; table rows and code cannot be wrapped.
+  "MD013": { "tables": false, "code_blocks": false }
+}

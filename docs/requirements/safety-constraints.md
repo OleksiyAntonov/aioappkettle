@@ -1,0 +1,34 @@
+<!--
+SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Safety constraints
+
+| Item | Value |
+| --- | --- |
+| Document | Allocation of system safety requirements to the library |
+| Product | `aioappkettle` library |
+| Version | 0.1 (draft) |
+| Author | Oleksiy Antonov |
+| Related | [Requirements overview](index.md), [Design](../design.md) |
+
+The kettle's own thermal and dry-boil protections remain the primary safety
+functions; the library is not a safety device. The safety requirements
+(`SR-*`) are owned by the system repository
+([ownership](index.md#ownership)). This page
+lists the ones the library implements and how; it defines no new IDs and is
+not part of the generated requirement tables.
+
+| SR | Constraint on the library | Library mechanism | Verification |
+| --- | --- | --- | --- |
+| SR-002 | Transmit only `KeepConnect` and the Across APIs 36, 39, 3A, 3B, 3C, 41 and 42; never Wi-Fi, configuration or firmware APIs. | `Api` enumeration, `AppKettleClient`, [unsupported commands](../unsupported-commands.md) | Inspection, `tests/test_across.py`, `tests/test_client.py::test_simple_commands` |
+| SR-003 | Accept stop regardless of the known kettle state, including unknown. | `AppKettleClient.async_stop` (no state precondition) | `tests/test_client.py::test_simple_commands` |
+| SR-004 | Never retry or replay non-idempotent commands; report failures to the caller. | No retry in `AppKettleClient`; reconnection does not replay commands | Inspection, `tests/test_client.py::test_persistent_command_timeout_is_not_retried` |
+| SR-005 | At most one TCP connection per client, serialised requests and a single reader. | Client lock, `_PushSession` single reader | `tests/test_client.py::test_persistent_push_and_commands_share_one_connection`, `tests/test_client.py::test_persistent_off_base_and_reconnect` |
+| SR-006 | Report undecodable values as `None`, never as a guessed default. | Optional fields of `KettleStatus` and `KettleInfo` | `tests/test_across.py::test_parse_status_unknown_state_and_short_block`, `tests/test_discovery.py::test_parse_reply_device_status` |
+| SR-007 | Never change Wi-Fi, firmware or other device configuration. | No configuration APIs | Inspection |
+| SR-008 | Validate target temperature (40–100 °C) and keep-warm time (0–30 min) before connecting. | `AppKettleClient.async_boil` validation | `tests/test_client.py::test_boil_ranges_are_checked_before_connecting` |
+| SR-009 | Tests never contact a real kettle. | Loopback test server, pytest-socket | Inspection, `pyproject.toml` pytest options |
+| SR-012 | No periodic polling; expire a session after 45 s without valid status; one probe per call. | `DEFAULT_PUSH_TIMEOUT`, push session, `async_probe_host` | `tests/test_client.py::test_persistent_silence_times_out` |
+| SR-013 | Never send an Across request to a device whose reported IMEI differs or is missing. | `_Session` identity check, `AppKettleIdentityError` | `tests/test_client.py::test_other_kettle_is_never_controlled`, `tests/test_client.py::test_push_from_other_kettle_disconnects` |

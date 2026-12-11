@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+# SPDX-License-Identifier: Apache-2.0
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/OleksiyAntonov/aioappkettle/security/advisories/new
+    about: Report privately, not as an issue.

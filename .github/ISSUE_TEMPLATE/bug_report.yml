@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+# SPDX-License-Identifier: Apache-2.0
+name: Bug report
+description: Something does not work as described.
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: aioappkettle version
+    validations:
+      required: true
+  - type: input
+    id: python_version
+    attributes:
+      label: Python version
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Debug log
+      description: Log of the `aioappkettle` logger at debug level. Remove your IMEI and IP address.
+      render: text

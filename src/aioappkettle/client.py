@@ -1,0 +1,507 @@
+# SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+# SPDX-License-Identifier: Apache-2.0
+"""Asynchronous local client for one AppKettle kettle.
+
+Standalone calls release their connection after each exchange. Connecting
+explicitly keeps one session open for pushed status and serialised commands
+(SR-005). Neither mode retries commands (SR-004).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, suppress
+import logging
+import time
+from typing import Self
+
+from .across import AcrossReply, Api, build_across, build_boil_content, parse_across, parse_status
+from .const import (
+    APP_CMD_ACROSS,
+    DEFAULT_PORT,
+    DEFAULT_TIMEOUT,
+    FRAME_SUFFIX,
+    KEEP_CONNECT,
+    MAX_KEEP_WARM_MIN,
+    MAX_TARGET_TEMPERATURE_C,
+    MIN_KEEP_WARM_MIN,
+    MIN_TARGET_TEMPERATURE_C,
+)
+from .discovery import async_probe_host, parse_discovery_reply
+from .exceptions import (
+    AppKettleCommandRejectedError,
+    AppKettleConnectionError,
+    AppKettleError,
+    AppKettleIdentityError,
+    AppKettleProtocolError,
+    AppKettleTimeoutError,
+)
+from .frame import decode_frame, encode_frame, split_frames
+from .models import KettleInfo, KettleState, KettleStatus
+
+_READ_CHUNK = 1024
+_MAX_SERIAL = 0xFF
+_ACTIVE_STATES = frozenset({KettleState.HEATING, KettleState.KEEP_WARM})
+_LOGGER = logging.getLogger(__name__)
+DEFAULT_PUSH_TIMEOUT = 45.0
+
+
+def _validate_range(name: str, value: object, low: int, high: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise AppKettleCommandRejectedError(f"{name} must be an integer from {low} to {high}")
+    return value
+
+
+class _Session:
+    """One open command connection; created only by ``AppKettleClient``."""
+
+    def __init__(
+        self,
+        client: AppKettleClient,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        *,
+        verify_identity: bool = True,
+    ) -> None:
+        self._client = client
+        self._reader = reader
+        self._writer = writer
+        self._buffer = b""
+        self._pending: list[bytes] = []
+        self._verify_identity = verify_identity
+        self.reported_imei: str | None = None
+
+    def _check_identity(self, imei: object) -> None:
+        """Remember the IMEI the kettle reports and reject another kettle (FR-LIB-011)."""
+        if not isinstance(imei, str) or not imei:
+            return
+        self.reported_imei = imei
+        if self._verify_identity and imei != self._client.imei:
+            raise AppKettleIdentityError(imei)
+
+    async def _async_next_reply(self) -> AcrossReply:
+        """Return the next frame that carries decodable Across data."""
+        while True:
+            while self._pending:
+                frame = self._pending.pop(0)
+                try:
+                    payload = decode_frame(frame)
+                except AppKettleProtocolError:
+                    _LOGGER.debug("Ignoring malformed kettle frame", exc_info=True)
+                    continue
+                self._check_identity(payload.get("imei"))
+                data3 = payload.get("data3")
+                if not isinstance(data3, str):
+                    continue
+                try:
+                    return parse_across(data3)
+                except AppKettleProtocolError:
+                    _LOGGER.debug("Ignoring malformed kettle frame", exc_info=True)
+                    continue
+            chunk = await self._reader.read(_READ_CHUNK)
+            if not chunk:
+                raise AppKettleConnectionError("Kettle closed the connection")
+            self._buffer += chunk
+            if len(self._buffer) > 65536:  # noqa: PLR2004
+                raise AppKettleProtocolError("Kettle receive buffer exceeded its limit")
+            if FRAME_SUFFIX in self._buffer:
+                frames, self._buffer = split_frames(self._buffer)
+                self._pending.extend(frames)
+
+    async def async_ready(self) -> None:
+        """Send ``KeepConnect`` and wait for the first Across frame.
+
+        ``KeepConnect`` carries no IMEI, so the IMEI in the kettle's answer is
+        its own, never an echo. A verifying session refuses a kettle that does
+        not identify itself as the configured one (FR-LIB-011, SR-013).
+        """
+        self._writer.write(KEEP_CONNECT)
+        await self._writer.drain()
+        await self._async_next_reply()
+        if self._verify_identity and self.reported_imei is None:
+            raise AppKettleIdentityError(None)
+
+    async def async_request(self, api: Api, content: bytes = b"") -> AcrossReply:
+        """Send one request and return its reply; a command NACK raises."""
+        payload = {
+            "app_cmd": APP_CMD_ACROSS,
+            "imei": self._client.imei,
+            "SubDev": "",
+            "data2": build_across(api, self._client.next_serial(), content),
+        }
+        self._writer.write(encode_frame(payload))
+        await self._writer.drain()
+        while True:
+            reply = await self._async_next_reply()
+            if reply.api != api.value:
+                continue
+            if api is not Api.GET_STATUS and not reply.accepted:
+                raise AppKettleCommandRejectedError(f"Kettle rejected command {api.name}")
+            return reply
+
+
+class _PushSession(_Session):
+    """Single reader dispatching push status independently of command replies."""
+
+    def __init__(
+        self,
+        client: AppKettleClient,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        on_status: Callable[[KettleStatus], None],
+        on_disconnect: Callable[[AppKettleError], None],
+    ) -> None:
+        super().__init__(client, reader, writer)
+        self._on_status = on_status
+        self._on_disconnect = on_disconnect
+        self._waiter: tuple[Api, asyncio.Future[AcrossReply]] | None = None
+        self._task: asyncio.Task[None] | None = None
+        self._failure: AppKettleError | None = None
+
+    @property
+    def connected(self) -> bool:
+        return self._task is not None and not self._task.done() and self._failure is None
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._async_listen())
+
+    async def _async_listen(self) -> None:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._client.push_timeout
+        try:
+            while True:
+                async with asyncio.timeout_at(deadline):
+                    reply = await self._async_next_reply()
+                if reply.api == Api.GET_STATUS:
+                    status = parse_status(reply.content)
+                    deadline = loop.time() + self._client.push_timeout
+                    self._on_status(status)
+                if self._waiter is not None and reply.api == self._waiter[0]:
+                    future = self._waiter[1]
+                    if not future.done():
+                        future.set_result(reply)
+        except TimeoutError:
+            self.fail(AppKettleTimeoutError("No kettle status within the push timeout"))
+        except OSError as err:
+            self.fail(AppKettleConnectionError(f"Kettle connection lost: {err}"))
+        except AppKettleError as err:
+            self.fail(err)
+        finally:
+            self._writer.close()
+
+    def fail(self, error: AppKettleError) -> None:
+        """Invalidate the session before a late ACK can satisfy another command."""
+        if self._failure is not None:
+            return
+        self._failure = error
+        self._writer.close()
+        if self._waiter is not None and not self._waiter[1].done():
+            self._waiter[1].set_exception(error)
+        self._on_disconnect(error)
+
+    async def close(self) -> None:
+        """Cancel the reader and release the socket without reconnecting."""
+        if self._task is not None:
+            self._task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._task
+        self._writer.close()
+        try:
+            await self._writer.wait_closed()
+        except OSError:
+            _LOGGER.debug("Error closing kettle connection", exc_info=True)
+
+    async def async_request(self, api: Api, content: bytes = b"") -> AcrossReply:
+        if not self.connected:
+            raise self._failure or AppKettleConnectionError("Kettle is disconnected")
+        future: asyncio.Future[AcrossReply] = asyncio.get_running_loop().create_future()
+        self._waiter = (api, future)
+        try:
+            self._writer.write(
+                encode_frame(
+                    {
+                        "app_cmd": APP_CMD_ACROSS,
+                        "imei": self._client.imei,
+                        "SubDev": "",
+                        "data2": build_across(api, self._client.next_serial(), content),
+                    }
+                )
+            )
+            await self._writer.drain()
+            reply = await future
+            if api is not Api.GET_STATUS and not reply.accepted:
+                raise AppKettleCommandRejectedError(f"Kettle rejected command {api.name}")
+            return reply
+        finally:
+            if future.done() and not future.cancelled():
+                future.exception()
+            else:
+                future.cancel()
+            self._waiter = None
+
+
+class AppKettleClient:
+    """Client for a single kettle identified by host and IMEI."""
+
+    def __init__(
+        self,
+        host: str,
+        imei: str,
+        *,
+        port: int = DEFAULT_PORT,
+        timeout: float = DEFAULT_TIMEOUT,
+        push_timeout: float = DEFAULT_PUSH_TIMEOUT,
+    ) -> None:
+        """Initialise the client without opening a connection."""
+        if not imei:
+            raise ValueError("imei must not be empty")
+        self.host = host
+        self.imei = imei
+        self.port = port
+        self.timeout = timeout
+        self.push_timeout = push_timeout
+        self._lock = asyncio.Lock()
+        self._serial = 0
+        self._push_session: _PushSession | None = None
+        self._persistent = False
+        self._connection_time = 0.0
+        self._remote_address: str | None = None
+
+    async def __aenter__(self) -> Self:
+        """Return the client; call ``async_connect`` to enable push."""
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        """Release a persistent session, if opened."""
+        await self.async_disconnect()
+
+    @property
+    def connected(self) -> bool:
+        """Return whether the persistent session is alive and receiving status."""
+        return self._push_session is not None and self._push_session.connected
+
+    @property
+    def remote_address(self) -> str | None:
+        """Return the IP address of the last persistent session, or ``None``.
+
+        ``host`` may be a DNS name that is resolved on every connection
+        (FR-LIB-010); this is the address it resolved to.
+        """
+        return self._remote_address
+
+    async def async_connect(
+        self,
+        on_status: Callable[[KettleStatus], None],
+        on_disconnect: Callable[[AppKettleError], None],
+    ) -> float:
+        """Open a persistent read-only session; return TCP connection time.
+
+        Repeated calls reuse the session. Reconnection is explicit and never
+        replays a command (FR-LIB-009, SR-004).
+        """
+        async with self._lock:
+            self._persistent = True
+            if self.connected:
+                return self._connection_time
+            await self._async_close_push()
+            try:
+                async with asyncio.timeout(self.timeout):
+                    started = time.monotonic()
+                    reader, writer = await asyncio.open_connection(self.host, self.port)
+                    self._connection_time = time.monotonic() - started
+                    peer = writer.get_extra_info("peername")
+                    if isinstance(peer, tuple) and peer:
+                        self._remote_address = str(peer[0])
+                    session = _PushSession(self, reader, writer, on_status, on_disconnect)
+                    self._push_session = session
+                    await session.async_ready()
+                    session.start()
+            except (TimeoutError, OSError, AppKettleError) as err:
+                await self._async_close_push()
+                if isinstance(err, TimeoutError):
+                    raise AppKettleTimeoutError(f"No answer from {self.host}") from err
+                if isinstance(err, OSError):
+                    raise AppKettleConnectionError(f"Cannot reach {self.host}: {err}") from err
+                raise
+            except asyncio.CancelledError:
+                await self._async_close_push()
+                raise
+            return self._connection_time
+
+    async def _async_close_push(self) -> None:
+        if self._push_session is not None:
+            await self._push_session.close()
+            self._push_session = None
+
+    async def async_disconnect(self) -> None:
+        """Release the session; subsequent standalone calls use short exchanges."""
+        async with self._lock:
+            await self._async_close_push()
+            self._persistent = False
+
+    def next_serial(self) -> int:
+        """Return the next Across serial number (1 to 255, wrapping)."""
+        self._serial = self._serial % _MAX_SERIAL + 1
+        return self._serial
+
+    @asynccontextmanager
+    async def _async_session(self) -> AsyncIterator[_Session]:
+        """Open one connection, wait until the kettle is ready and close it.
+
+        The whole session, including every request, must finish within the
+        client timeout. Nothing is retried (SR-004).
+        """
+        async with self._lock:
+            try:
+                async with asyncio.timeout(self.timeout):
+                    if self._persistent:
+                        if self._push_session is None:
+                            raise AppKettleConnectionError("Kettle is disconnected")
+                        yield self._push_session
+                        return
+                    reader, writer = await asyncio.open_connection(self.host, self.port)
+                    try:
+                        session = _Session(self, reader, writer)
+                        await session.async_ready()
+                        yield session
+                    finally:
+                        writer.close()
+                        await writer.wait_closed()
+            except TimeoutError as err:
+                if self._push_session is not None:
+                    self._push_session.fail(AppKettleTimeoutError("Kettle request timed out"))
+                raise AppKettleTimeoutError(f"No answer from {self.host}") from err
+            except OSError as err:
+                if self._push_session is not None:
+                    self._push_session.fail(AppKettleConnectionError(str(err)))
+                raise AppKettleConnectionError(f"Cannot reach {self.host}: {err}") from err
+            except asyncio.CancelledError:
+                if self._push_session is not None:
+                    self._push_session.fail(AppKettleConnectionError("Kettle request cancelled"))
+                raise
+
+    async def _async_command(self, api: Api) -> None:
+        async with self._async_session() as session:
+            await session.async_request(api)
+
+    async def async_check_connection(self) -> float:
+        """Verify that the kettle accepts a TCP connection.
+
+        The connection is closed immediately; no bytes are sent, so the
+        check cannot change the appliance state (SR-002). An active persistent
+        session reuses its connection timing instead of opening a competing
+        socket. Returns the connection establishment time in seconds.
+        """
+        async with self._lock:
+            if self.connected:
+                return self._connection_time
+            await self._async_close_push()
+            try:
+                async with asyncio.timeout(self.timeout):
+                    started = time.monotonic()
+                    _, writer = await asyncio.open_connection(self.host, self.port)
+                    elapsed = time.monotonic() - started
+                    writer.close()
+                    await writer.wait_closed()
+                    return elapsed
+            except TimeoutError as err:
+                raise AppKettleTimeoutError(f"No answer from {self.host}") from err
+            except OSError as err:
+                raise AppKettleConnectionError(f"Cannot reach {self.host}: {err}") from err
+
+    async def async_read_imei(self) -> str:
+        """Return the IMEI the kettle reports over TCP (FR-LIB-011).
+
+        Works across routed network segments. Only ``KeepConnect`` is sent
+        (SR-002). An active persistent session answers from its own frames
+        instead of opening a competing socket (SR-005). Raises
+        :class:`AppKettleConnectionError` if the kettle cannot be reached and
+        :class:`AppKettleIdentityError` if it does not report an IMEI.
+        """
+        async with self._lock:
+            push = self._push_session
+            if push is not None and push.connected and push.reported_imei is not None:
+                return push.reported_imei
+            try:
+                async with asyncio.timeout(self.timeout):
+                    reader, writer = await asyncio.open_connection(self.host, self.port)
+                    session = _Session(self, reader, writer, verify_identity=False)
+                    try:
+                        await session.async_ready()
+                    finally:
+                        writer.close()
+                        with suppress(OSError):
+                            await writer.wait_closed()
+            except TimeoutError as err:
+                raise AppKettleTimeoutError(f"No answer from {self.host}") from err
+            except OSError as err:
+                raise AppKettleConnectionError(f"Cannot reach {self.host}: {err}") from err
+        if session.reported_imei is None:
+            raise AppKettleIdentityError(None)
+        return session.reported_imei
+
+    async def async_get_info(self) -> KettleInfo:
+        """Read identity and network details with a unicast discovery probe.
+
+        Only the read-only discovery probe is sent (SR-012). Raises
+        :class:`AppKettleTimeoutError` without a reply and
+        :class:`AppKettleProtocolError` for a malformed reply or a reply that
+        belongs to another kettle.
+        """
+        async with self._lock:
+            reply = await async_probe_host(self.host, self.timeout)
+        if reply is None:
+            raise AppKettleTimeoutError(f"No discovery reply from {self.host}")
+        info = parse_discovery_reply(reply)
+        if info.imei != self.imei:
+            raise AppKettleProtocolError("Discovery reply belongs to another kettle")
+        return info
+
+    async def async_get_status(self) -> KettleStatus:
+        """Read the current kettle status (API 36)."""
+        async with self._async_session() as session:
+            reply = await session.async_request(Api.GET_STATUS)
+        return parse_status(reply.content)
+
+    async def async_boil(self, target_temperature_c: int, keep_warm_min: int = 0) -> None:
+        """Start heating after an explicit user request (SR-001).
+
+        The ranges are checked before any connection is opened (SR-008). One
+        session reads the status, refuses a kettle off its base, wakes the
+        kettle (API 41) unless it is already heating or keeping warm and
+        sends the boil command (API 39). Non-idempotent: nothing is retried
+        (SR-004).
+        """
+        target = _validate_range(
+            "target_temperature_c",
+            target_temperature_c,
+            MIN_TARGET_TEMPERATURE_C,
+            MAX_TARGET_TEMPERATURE_C,
+        )
+        keep_warm = _validate_range(
+            "keep_warm_min", keep_warm_min, MIN_KEEP_WARM_MIN, MAX_KEEP_WARM_MIN
+        )
+        async with self._async_session() as session:
+            status = parse_status((await session.async_request(Api.GET_STATUS)).content)
+            if status.state is KettleState.OFF_BASE:
+                raise AppKettleCommandRejectedError("Kettle is not on its base")
+            if status.state not in _ACTIVE_STATES:
+                await session.async_request(Api.KETTLE_ON)
+            await session.async_request(Api.START_BOIL, build_boil_content(target, keep_warm))
+
+    async def async_stop(self) -> None:
+        """Stop heating or keep-warm (API 3A); always permitted (SR-003)."""
+        await self._async_command(Api.STOP_BOIL)
+
+    async def async_keep_warm_start(self) -> None:
+        """Start keeping the water warm (API 3B)."""
+        await self._async_command(Api.START_KEEP_WARM)
+
+    async def async_keep_warm_stop(self) -> None:
+        """Stop keeping the water warm (API 3C)."""
+        await self._async_command(Api.STOP_KEEP_WARM)
+
+    async def async_standby(self) -> None:
+        """Put the kettle into standby (API 42)."""
+        await self._async_command(Api.STANDBY)

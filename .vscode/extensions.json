@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "charliermarsh.ruff",
+    "ms-python.python",
+    "ms-python.mypy-type-checker",
+    "editorconfig.editorconfig",
+    "redhat.vscode-yaml",
+    "MermaidChart.vscode-mermaid-chart"
+  ]
+}

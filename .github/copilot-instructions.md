@@ -1,0 +1,97 @@
+<!--
+SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Copilot instructions for aioappkettle
+
+Asynchronous, local-only Python library for the AppKettle Wi-Fi kettle. The
+system level (stakeholder needs, safety requirements) is owned by the
+separate system repository `ha-appkettle`. Do not mention Home Assistant or
+the integration in this repository except as the system repository and in
+the README "Used by" line.
+
+## Repository layout
+
+| Path | Content |
+| --- | --- |
+| `src/aioappkettle/` | Library (all protocol and socket code). Published to PyPI. |
+| `src/aioappkettle/requirements.json` | Generated library requirements manifest, shipped in the package. |
+| `tests/` | Library tests (loopback servers, mocked UDP); `tests/scripts/` tests the tooling. |
+| `docs/requirements/` | Library requirements (overview in `index.md`). |
+| `docs/design.md` | Protocol, architecture and detailed design. |
+| `docs/conf.py`, `docs/index.md` | Sphinx documentation site (MyST Markdown). |
+| `.github/workflows/` | CI, docs (GitHub Pages) and release (PyPI). |
+
+## Commands
+
+Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
+
+- `make setup` — `uv sync --python 3.14`
+- `make lint` / `make format` — ruff
+- `make typecheck` — strict mypy
+- `make reuse` — SPDX/REUSE compliance
+- `make test` — pytest with coverage (minimum 95 %); pytest-socket blocks
+  every socket except loopback tests that opt in with `socket_enabled`
+- `make traceability` / `make traceability-check` — regenerate or check the
+  traceability matrix and `src/aioappkettle/requirements.json`
+- `make docs` — Sphinx site with warnings as errors; `make docs-serve`
+  previews it
+- `make version-show` / `make version-check` — show or check the version
+- `make version-major|minor|patch` (or `make version-bump PART=…`) — bump
+  the version and release the changelog's Unreleased section
+- `make build` — sdist and wheel
+
+## Mandatory rules
+
+1. **No framework dependency.** Pure asyncio with the Python standard
+   library only. A new runtime dependency needs an OSI license compatible
+   with Apache-2.0, an approved reason and an entry in `docs/design.md`.
+2. **Public API.** Consumers use only names exported from `aioappkettle`
+   (`__all__`). Changing or removing an exported name is a breaking change
+   (see `docs/versioning.md`).
+3. **Requirements traceability.** Reference requirement IDs (for example
+   `FR-LIB-004`) in docstrings and tests. This repository owns `FR-LIB-*` and
+   `NFR-PERF-002` (Owner `Library`); stakeholder needs (`STK`) and safety
+   requirements (`SR`) are owned by the system repository and are only
+   cited here (`Source` column, safety-constraint mapping). When behaviour
+   changes, update the requirement document (including its Traceability
+   section) and `docs/design.md` in the same change, then run
+   `make traceability`. `docs/requirements/traceability.md` and
+   `src/aioappkettle/requirements.json` are generated: never edit them;
+   `make check` fails on drift. New and changed requirements follow
+   `docs/requirements/writing.md` (ISO/IEC/IEEE 29148 quality checklist,
+   EARS sentence templates); do not reformat unchanged requirements.
+4. **Safety (see the safety constraints).**
+   - Never send bytes for an unverified protocol layer; raise
+     `AppKettleNotSupportedError` instead. Never implement Wi-Fi,
+     configuration or firmware APIs.
+   - Never retry or replay non-idempotent commands; stop has no state
+     precondition.
+   - Check the kettle's IMEI in every TCP session before any Across request.
+   - Validate command ranges (40–100 °C, 0–30 min) before connecting.
+   - Never send commands to a real kettle without explicit user approval.
+     Tests use the loopback test server or mocked transports only.
+5. **Licensing.** Every file carries the SPDX header naming
+   Oleksiy Antonov and `Apache-2.0` (Markdown: HTML comment; JSON: via
+   `REUSE.toml`). Never copy code from unlicensed or GPL projects;
+   re-implement protocol facts and note their source in `docs/design.md`.
+6. **Privacy.** Never commit real IMEIs, IP addresses or captures; use
+   documentation ranges such as `192.0.2.0/24`.
+7. **Git.** Never commit, tag or push autonomously.
+8. **Lint rules.** When adding or changing a lint/CI rule, update this file
+   in the same change with the resulting permanent requirement.
+9. **Changelog.** Add user-visible changes under *Unreleased* in
+   `CHANGELOG.md`.
+10. **Documentation site.** Write documentation in MyST Markdown, not RST
+    (autodoc only inside `eval-rst`). `make docs` must build without
+    warnings; fix broken links and anchors instead of suppressing them.
+    New pages must be added to a toctree in `docs/index.md`. Pages deploy
+    only from `main`.
+11. **Versioning.** `__version__` in `src/aioappkettle/__init__.py` is the
+    single `MAJOR.MINOR.PATCH` version without suffixes. Never edit the
+    version or release sections by hand: use the `make version-*` targets,
+    which refuse an empty Unreleased section and never commit or tag.
+    `make version-check` fails when the version is invalid or the newest
+    released changelog section differs from it. A release tag `vX.Y.Z` must
+    equal `__version__`; only the user creates tags.

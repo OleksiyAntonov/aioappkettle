@@ -1,0 +1,11 @@
+aioappkettle
+Copyright 2026 Oleksiy Antonov
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This project is independent. It is not made by, endorsed by or connected to
+iFavine, the former maker of AppKettle, or to any holder of its assets or
+trademarks. "AppKettle" is used only to identify the compatible device.
+
+The local network protocol was implemented from public protocol notes; no
+source code from other AppKettle projects is included.

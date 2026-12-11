@@ -1,0 +1,45 @@
+<!--
+SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Contributing
+
+## Setup
+
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.14.2 or newer.
+
+```bash
+make setup   # uv sync --python 3.14
+make check   # ruff, mypy, reuse, pytest with coverage, traceability, docs
+make docs-serve  # documentation preview at http://127.0.0.1:8000
+```
+
+Run `make help` for all targets.
+
+## Rules
+
+- **License:** contributions are accepted under Apache-2.0 (inbound =
+  outbound). Every new file needs the SPDX header (see existing files);
+  JSON files are covered by `REUSE.toml`. `make reuse` must pass.
+- **Clean room:** never copy code from projects without a license or with an
+  incompatible license (for example GPL). Protocol facts may be
+  re-implemented. Name the source of each protocol fact in `docs/design.md`.
+- **No framework dependency:** the library uses the Python standard
+  library only; a new runtime dependency needs an approved, recorded reason.
+- **Traceability:** reference requirement IDs from
+  [docs/requirements/](docs/requirements/index.md) in code docstrings and
+  tests. Run `make traceability` after changing a requirement; it
+  regenerates the [traceability matrix](docs/requirements/traceability.md)
+  and the packaged `src/aioappkettle/requirements.json`. Never edit either
+  by hand; `make check` and CI fail when they are stale.
+- **Safety:** read the [safety constraints](docs/requirements/safety-constraints.md)
+  first. Never send commands to a real kettle from automated tests; network
+  tests use loopback servers only.
+- **Changelog:** add an entry under *Unreleased* in `CHANGELOG.md`.
+- **Versions:** bump only with the `make version-*` targets; see
+  [docs/versioning.md](docs/versioning.md).
+
+## Commit messages
+
+Use short imperative subjects, for example `Add boil command`.

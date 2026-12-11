@@ -1,0 +1,149 @@
+# SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+# SPDX-License-Identifier: Apache-2.0
+"""Binary "Across" layer carried as hexadecimal text in ``data2``/``data3``.
+
+Layout (design §3.2), before byte stuffing::
+
+    AA | length (2) | prefix (2) | message ID (6) | serial (1) | API (1) |
+    retain (2) | content | checksum (1)
+
+``length`` counts the bytes from ``prefix`` up to and including the checksum.
+Every ``0xAA`` after the head byte is followed by a stuffed ``0x55``. The
+checksum is the inverted low byte of the sum of the stuffed bytes between the
+head and the checksum. The layout and API codes follow the public description
+of the MIT-licensed reference implementation (design §3); they are not yet
+verified against the owner's kettle (OP-1).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+import math
+from typing import Final
+
+from .exceptions import AppKettleProtocolError
+from .models import KettleState, KettleStatus
+
+HEAD: Final = 0xAA
+_STUFF: Final = 0x55
+PREFIX_OPERATIONAL: Final = b"\x00\x00"
+MESSAGE_ID: Final = bytes(6)
+RETAIN: Final = b"\x00\x00"
+ACK_OK: Final = 0xC8
+"""First content byte of a reply that accepts a command."""
+
+# Head, length, prefix, message ID, serial, API, retain and checksum.
+_MIN_FRAME: Final = 1 + 2 + 2 + 6 + 1 + 1 + 2 + 1
+_STATUS_LENGTH: Final = 10
+
+
+class Api(StrEnum):
+    """API codes used by this library (two uppercase hexadecimal digits).
+
+    Wi-Fi, pairing and address commands exist on the device but are
+    deliberately not listed (SR-007).
+    """
+
+    GET_STATUS = "36"
+    START_BOIL = "39"
+    STOP_BOIL = "3A"
+    START_KEEP_WARM = "3B"
+    STOP_KEEP_WARM = "3C"
+    KETTLE_ON = "41"
+    STANDBY = "42"
+
+
+_STATES: Final = {
+    0: KettleState.OFF_BASE,
+    1: KettleState.NEEDS_RESEAT,
+    2: KettleState.STANDBY,
+    3: KettleState.READY,
+    4: KettleState.HEATING,
+    5: KettleState.KEEP_WARM,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class AcrossReply:
+    """One decoded Across frame received from the kettle."""
+
+    serial: int
+    api: str
+    content: bytes
+
+    @property
+    def accepted(self) -> bool:
+        """Return whether the reply acknowledges a command."""
+        return bool(self.content) and self.content[0] == ACK_OK
+
+
+def _stuff(data: bytes) -> bytes:
+    return data.replace(bytes([HEAD]), bytes([HEAD, _STUFF]))
+
+
+def _unstuff(data: bytes) -> bytes:
+    return data.replace(bytes([HEAD, _STUFF]), bytes([HEAD]))
+
+
+def checksum(stuffed: bytes) -> int:
+    """Return the checksum over the stuffed bytes after the head."""
+    return (sum(stuffed) ^ 0xFF) & 0xFF
+
+
+def build_across(api: str, serial: int, content: bytes = b"") -> str:
+    """Encode one request as uppercase hexadecimal text for ``data2``."""
+    if not 1 <= serial <= 0xFF:  # noqa: PLR2004
+        raise ValueError("serial must be between 1 and 255")
+    message = PREFIX_OPERATIONAL + MESSAGE_ID + bytes([serial, int(api, 16)]) + RETAIN + content
+    stuffed = _stuff((len(message) + 1).to_bytes(2, "big") + message)
+    frame = bytes([HEAD]) + stuffed + _stuff(bytes([checksum(stuffed)]))
+    return frame.hex().upper()
+
+
+def parse_across(text: str) -> AcrossReply:
+    """Decode the hexadecimal ``data3`` text of a reply.
+
+    The reply checksum is not verified because the kettle's reply checksum
+    has not been observed yet (OP-1).
+    """
+    try:
+        raw = bytes.fromhex(text)
+    except ValueError as err:
+        raise AppKettleProtocolError("Across data is not hexadecimal") from err
+    if not raw or raw[0] != HEAD:
+        raise AppKettleProtocolError("Across head byte is missing")
+    data = bytes([HEAD]) + _unstuff(raw[1:])
+    if len(data) < _MIN_FRAME:
+        raise AppKettleProtocolError("Across frame is too short")
+    return AcrossReply(serial=data[11], api=f"{data[12]:02X}", content=data[15:-1])
+
+
+def build_boil_content(target_temperature_c: int, keep_warm_min: int) -> bytes:
+    """Return boil type, target, keep-warm, brew time and delay (one byte each)."""
+    return bytes([0, target_temperature_c, keep_warm_min, 0, 0])
+
+
+def parse_status(content: bytes) -> KettleStatus:
+    """Decode a status block, with or without a leading acknowledgement byte.
+
+    Layout: pad, state, keep-warm seconds (2), temperature, target
+    temperature, raw water level (2), pad (2). Off the base, temperature and
+    water level are unknown (SR-006). The water level is not in millilitres
+    (design §3.3).
+    """
+    if len(content) == _STATUS_LENGTH + 1 and content[0] == ACK_OK:
+        content = content[1:]
+    if len(content) < _STATUS_LENGTH - 2:
+        raise AppKettleProtocolError("Status block is too short")
+    state = _STATES.get(content[1], KettleState.UNKNOWN)
+    keep_warm_s = int.from_bytes(content[2:4], "big")
+    on_base = state is not KettleState.OFF_BASE
+    return KettleStatus(
+        state=state,
+        temperature_c=content[4] if on_base else None,
+        target_temperature_c=content[5],
+        water_level_raw=int.from_bytes(content[6:8], "big") if on_base else None,
+        keep_warm_remaining_min=math.ceil(keep_warm_s / 60),
+        state_code=content[1],
+    )

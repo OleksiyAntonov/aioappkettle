@@ -1,0 +1,314 @@
+<!--
+SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# aioappkettle — Design
+
+| Item | Value |
+| --- | --- |
+| Document | Architecture and detailed design |
+| Version | 0.1 (draft) |
+| Author | Oleksiy Antonov |
+| Requirements | [requirements/index.md](requirements/index.md) |
+
+## 1. Context
+
+The AppKettle is a Wi-Fi kettle whose manufacturer no longer exists. It
+offers an unauthenticated local protocol: TCP port 6002 for commands and
+status, UDP port 15103 for discovery. `aioappkettle` implements this
+protocol with asyncio and the Python standard library only. The
+stakeholder needs and system safety requirements are owned by the system
+repository ([ownership](requirements/index.md#ownership)).
+
+## 2. Architecture
+
+| Component | Responsibility | Requirements |
+| --- | --- | --- |
+| `aioappkettle.frame` | Wire-frame encode/decode/split | FR-LIB-001 |
+| `aioappkettle.across` | Across frame build/parse, checksum, status block decoding | FR-LIB-002, FR-LIB-004, SR-002 |
+| `aioappkettle.client` | Persistent single-reader TCP session, pushed status, locked requests, error mapping; standalone short exchanges | FR-LIB-002, FR-LIB-004, FR-LIB-005, FR-LIB-007, FR-LIB-009, FR-LIB-011, SR-002..005, SR-008, SR-013 |
+| `aioappkettle.address` | Host validation and normalisation (IPv4 or DNS name) | FR-LIB-010 |
+| `aioappkettle.discovery` | UDP broadcast and unicast probe (host name resolved per probe), reply parsing, `deviceStatus` base flag and raw level | FR-LIB-003, FR-LIB-006, FR-LIB-010, SR-012 |
+| `aioappkettle.calibration` | `VolumeCalibration`: raw level to millilitres, storage format | FR-LIB-008 |
+| `aioappkettle.models` | Frozen `KettleStatus` / `KettleInfo`; unknown = `None` | SR-006 |
+| `aioappkettle/requirements.json` | Generated requirements manifest shipped in the package | — |
+
+```mermaid
+flowchart LR
+    U["Caller (application)"]
+    subgraph LIB["aioappkettle"]
+        CL["AppKettleClient"]
+        FR["frame.py"]
+        AC["across.py"]
+        DI["discovery.py"]
+        CA["calibration.py"]
+    end
+    K["AppKettle kettle"]
+    U --> CL
+    U --> DI
+    U --> CA
+    CL --> FR
+    CL --> AC
+    CL -- "TCP 6002" --> K
+    DI -- "UDP 15103" --> K
+```
+
+## 3. Protocol
+
+Protocol facts were re-implemented from the public documentation of the
+MIT-licensed project Michael-Hutchinson/appkettle (README; discovery reply
+layout from `src/discovery.ts`). No code was copied.
+Projects without a license or under GPL were not used as code sources.
+
+### 3.1 Wire frame (implemented)
+
+`##00<2-hex-length><json>&&` with JSON
+`{"app_cmd": "62", "imei": "<IMEI>", "SubDev": "", "data2": "<Across hex>"}`.
+The length is the JSON byte length (maximum 255).
+
+### 3.2 Across layer (implemented from the reference, live verification pending)
+
+`AA | length (2 bytes) | prefix 0000 | message ID (6 bytes, zero) | serial |
+API | retain 0000 | content | checksum`, written as uppercase hex in
+`data2`. The length counts the bytes from the prefix up to and including the
+checksum. Every
+`0xAA` after the start byte is stuffed as `AA55`. The checksum is the sum of
+the stuffed length and message bytes, XOR `0xFF`, lowest byte, stuffed as
+well. Replies arrive in `data3`; the first content byte `C8` acknowledges a
+command. The reply checksum is not verified (OP-1).
+
+A session opens one TCP connection, sends `##000bKeepConnect&&` and waits for
+the first decodable Across frame before sending requests (assumption from the
+reference, OP-1). Requests used:
+
+| API | Meaning | Content |
+| --- | --- | --- |
+| 36 | Read status | none |
+| 41 | Wake from standby | none |
+| 39 | Boil | `00`, target °C, keep-warm minutes, `00`, `00` |
+| 3A | Stop | none |
+| 3B | Keep warm on | none |
+| 3C | Keep warm off | none |
+| 42 | Standby | none |
+
+Status block (after an optional leading `C8`): pad, state, keep-warm
+remaining seconds (2 bytes), temperature, target temperature, raw water level
+(2 bytes, same scale as the discovery level), pad (2 bytes). States: 0 off
+base, 1 needs re-seat (after switching the base on, until the kettle is
+lifted and set back, OP-9), 2 standby, 3 ready, 4 heating, 5 keep warm,
+anything else unknown; the raw state code is kept. Off the base,
+temperature and level are reported as unknown.
+
+### 3.3 Discovery (implemented, layout observed)
+
+The probe `Probe#YYYY-MM-DD-HH-MM-SS-1` goes to UDP 15103, either as a
+broadcast (`async_discover`) or to one configured kettle
+(`async_probe_host`). A capture on one kettle (firmware 0.4.9, 2026-12-11)
+confirmed the reference layout. The reply is ASCII text separated by `#`
+with at least seven fields, for example (identifiers replaced):
+
+```text
+GD0-00000-abcd#123456##0.4.9#&&1#0000#{"devRouter":"example-net","AP_ssid":"AK_Example","serialNumber":"0","power":"2400","deviceStatus":"00020000006400000000"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| 0 | Device identifier, the protocol's `imei` (observed `GD0-NNNNN-xxxx`, not a numeric GSM IMEI; `xxxx` matched the last two MAC bytes) |
+| 1, 2, 4, 5 | Unknown; not decoded |
+| 3 | Firmware version |
+| 6 onwards | JSON: `devRouter` (joined Wi-Fi network), `AP_ssid` (the kettle's own access point name), `serialNumber` (`"0"`), `power` (probably rated watts), `deviceStatus` (20 hex digits, meaning open) |
+
+`parse_discovery_reply` decodes fields 0 and 3, takes the Wi-Fi network name
+from `devRouter` and keeps the JSON object unchanged; anything else is
+rejected with `AppKettleProtocolError`, and empty fields become `None`
+(FR-LIB-006, SR-006). Field 0 must be a non-empty printable ASCII token
+without spaces.
+
+The kettle answers every probe, unicast or broadcast, with a broadcast from
+port 15103 to port 15103 of its own subnet, about 0.2 to 0.5 s later. Both
+`async_discover` and `async_probe_host` therefore bind port 15103 and return
+no result when it is busy; an ephemeral port would never receive the reply.
+Without a UDP broadcast relay, replies only arrive when the caller is in the
+kettle's broadcast domain ([constraints](requirements/constraints.md)). A process-wide
+lock allows only one probe at a time, and the sockets ignore probe datagrams;
+the unicast probe
+also accepts only datagrams from the probed host.
+`AppKettleClient.async_get_info` rejects replies whose IMEI differs from the
+configured one.
+
+Captures of one kettle (firmware 0.4.9, 2026-12-11) suggest the following
+`deviceStatus` byte layout (bytes 0-based). These are hypotheses, not verified
+meanings. Only the base flag (byte 1 non-zero) and the raw level (bytes 6–7)
+are decoded (FR-LIB-006), and the level is meant to be used only through a
+user calibration (`VolumeCalibration`, FR-LIB-008):
+
+| Byte | Observed values | Hypothesis |
+| --- | --- | --- |
+| 0, 2–3 | always 0 | unknown |
+| 1 | 0 off base, 2 briefly after start, 4 heating, 3 on base otherwise | state |
+| 4 | 16 idle, rising 25 → 100 while heating | current temperature °C |
+| 5 | always 100 | target temperature °C |
+| 6–7 | 0 off base, 836 at 1000 ml, 1290 at 1500 ml | raw water level |
+| 8–9 | always 0 | unknown; possibly keep-warm time |
+
+The owner confirmed the temperatures and the 100 °C target. Bytes 6–7
+(big-endian) stayed constant during a full boil and were 0 off base. With the
+owner's measured 1000 ml and 1500 ml they rise about 0.91 per ml, so they track
+the water level but are not millilitres; a third known volume is needed to
+check linearity before converting. The 1500 ml replies still carried the
+label `known-1000ml`; they are assigned to 1500 ml only by the owner's
+annotation and their later time, so a correctly labelled re-capture should
+confirm that point. Earlier readings (422, 550–560, 683–690)
+were taken without measuring the water. Byte 1 changed 2 → 4 → 3 during a boil
+with keep-warm requested on the base; after reaching 100 °C the kettle
+reported 3 (as idle) with bytes 8–9 still 0, and the base showed no keep-warm
+indication. Whether keep-warm was active and how it is reported remain unknown
+(OP-2).
+
+The owner runs the system repository's `scripts/capture_discovery.py`
+(SR-009); it sends only the probe (SR-012), masks identifiers by default and
+prints one JSON line per reply, labelled with the kettle state. The reply
+contains no MAC address, and `serialNumber` was `"0"` (OP-7).
+
+The kettle sends no unsolicited discovery replies: in the captures a reply
+followed each probe only. TCP status, however, is pushed on an open session
+(OP-8). The owner runs the system repository's
+`scripts/capture_session.py` with every other controller disconnected
+(single client, SR-009). It sends only `KeepConnect` and, unless `--no-status` is
+given, one status request (API 36, SR-012), then listens and prints every
+received frame with its time since connecting and the decoded status. The
+owner operates the kettle by hand during the capture.
+
+Capture of 2026-12-11 (label `boil`, firmware 0.4.9, owner started the boil
+by hand): while the session stayed open, the kettle pushed an API 36 status
+frame about once per second (0.8–1.0 s apart, at least 66 s after
+connecting) without further requests. Each frame used `wifi_cmd` `62`
+instead of `app_cmd`, added `suc` `00` and a constant `seq`, and carried a
+kettle-side serial incremented by one per frame (156 → 174). The Across
+prefix was `03 00`, the content the 11-byte status block with leading `C8`.
+The pushed status tracked the water temperature (34 → 40 °C) and the state
+change heating → ready. The reply checksum equals `checksum()` over the
+stuffed bytes, including a frame where serial `AA` was stuffed to `AA 55`.
+
+A second capture (`boil-60`, 2026-12-11, CET) lasted 300.01 seconds with
+121 received frames and ended at the script's timeout, not remote EOF.
+Heating status rose from 43 to 60 °C; at elapsed 72.32 s it became ready.
+Off-base status appeared at 87.37 s and ready returned at 110.29 s.
+Pushed status continued in both states, and standby appeared at 290.53 s.
+Updates were commonly about 1 s apart while readings changed and about
+15.03 s apart during stable idle periods; the capture does not establish a
+guaranteed cadence or maximum session lifetime. Keep-warm was not observed.
+The owner selected a persistent connection. The library implements it with
+a 45 s valid-status watchdog (§4), leaving margin above the observed idle
+interval. Live testing and behaviour with another controller remain
+pending.
+
+## 4. Sessions and identity
+
+**Standalone exchanges.** Without `async_connect`, every call opens one TCP
+connection, sends `KeepConnect`, waits for the first decodable Across frame,
+runs its requests under the client lock and closes the socket.
+
+**Persistent session (FR-LIB-009).** `async_connect(on_status,
+on_disconnect)` opens one session; repeated connects reuse it. `_PushSession`
+owns the only reader: it passes every valid API 36 block to `on_status` and
+separately resolves the current request's future when the API matches.
+Kettle-side push serials are independent of request serials, so replies are
+matched by API, not serial. A status push can satisfy a status read but never
+a command acknowledgement. On EOF, socket or protocol failure, request
+timeout or cancellation, or 45 seconds without valid status, the session is
+invalidated and `on_disconnect` is called once. Only valid status resets the
+watchdog. Reconnection is the caller's task; the library never replays
+commands. `async_disconnect` and context exit release the reader and socket.
+
+**Identity (FR-LIB-011, SR-013).** Every `_Session` records the IMEI
+reported in each frame; the request contains none, so it is not an echo.
+When the first Across frame after `KeepConnect` reports another IMEI or
+none, `async_ready` raises `AppKettleIdentityError` before any request is
+written; a later frame with another IMEI ends the persistent session.
+`async_read_imei` sends only `KeepConnect`, works across routed segments and
+reuses a connected persistent session.
+
+**Commands (FR-LIB-005).** Boil validates its ranges before connecting
+(SR-008), reads the status in the same session, refuses off the base, wakes
+the kettle (API 41) unless it is heating or keeping warm and then sends
+API 39. A NACK raises `AppKettleCommandRejectedError` without discarding a
+healthy session; a timeout or cancellation closes it before another request
+can use a late acknowledgement. Stop has no state precondition (SR-003).
+
+**Addresses (FR-LIB-010).** `asyncio.open_connection` resolves a DNS name on
+every connection and the unicast probe resolves it (IPv4 only) before
+sending, so a DNS change applies at the next reconnect. `remote_address`
+exposes the IP address of the current persistent session.
+
+## 5. Concurrency and resource policy
+
+- The kettle serves a single TCP client. `AppKettleClient` serialises
+  requests with an `asyncio.Lock` and uses at most one connection (SR-005).
+  `async_check_connection` returns the connection time of a healthy
+  persistent session instead of opening a second socket (FR-LIB-007).
+- Handshakes and whole request sequences are bounded by `asyncio.timeout`
+  (default 10 s); the reader uses a separate 45 s valid-status deadline
+  (NFR-PERF-002). It buffers at most 64 KiB of incomplete framing.
+- A process-wide lock allows one discovery probe at a time.
+
+## 6. Error handling
+
+| Exception | Raised when |
+| --- | --- |
+| `AppKettleError` | Base class of all library errors. |
+| `AppKettleConnectionError` | The kettle cannot be reached or the connection was lost. |
+| `AppKettleTimeoutError` | A handshake or request sequence exceeded its timeout (subclass of the connection error). |
+| `AppKettleProtocolError` | Received data does not match the protocol. |
+| `AppKettleIdentityError` | The device reported another IMEI or none (subclass of the protocol error; carries the reported IMEI). |
+| `AppKettleCommandRejectedError` | A safety check (for example off base) or the kettle refused a command. |
+| `AppKettleNotSupportedError` | The operation is deliberately not implemented ([unsupported commands](unsupported-commands.md)). |
+
+Invalid arguments (ranges, host names, calibration data) raise
+`ValueError` before any network traffic. The library never retries a
+command (SR-004).
+
+## 7. Data model
+
+`KettleStatus`: `state` (`KettleState`: off_base, needs_reseat, standby,
+ready, heating, keep_warm, unknown), `state_code` (raw), `temperature_c`,
+`target_temperature_c`, `water_level_raw` (uncalibrated, not millilitres)
+and `keep_warm_remaining_min`; each is `None` when unknown (SR-006).
+
+`KettleInfo`: `imei`, `host` (reply source), `firmware_version`, `wifi_ssid`,
+`on_base`, `water_level_raw` and `details` (the decoded JSON object).
+
+`VolumeCalibration` stores at least two `[raw, ml]` points that strictly
+increase in both values (FR-LIB-008).
+
+## 8. Dependencies
+
+- **Runtime:** Python 3.14 standard library only.
+- **Development tools:** ruff (MIT), mypy (MIT), pytest (MIT),
+  pytest-asyncio (Apache-2.0), pytest-cov (MIT), pytest-socket (MIT),
+  hatchling (MIT), Sphinx (BSD). REUSE (GPL-3.0 and others) is only run as a
+  separate tool and is never distributed or imported.
+
+## 9. Verification strategy
+
+| Level | Means |
+| --- | --- |
+| Unit | pytest, loopback TCP server, mocked UDP transport; pytest-socket blocks all other sockets (SR-009) |
+| Static | ruff, strict mypy, REUSE lint, traceability check |
+| System | Through a consuming application, manual tests against a real kettle only with owner approval (SR-009) |
+
+Coverage threshold: 95 %.
+
+## Open points
+
+Open points keep the IDs of the system design, which tracks all of
+them; only those affecting the library are listed here.
+
+| ID | Topic | Blocks |
+| --- | --- | --- |
+| OP-1 | Across layer implemented from the reference; to be verified on the owner's kettle: unsolicited frame after `KeepConnect`, status block, acknowledgements, reply checksum | FR-LIB-002, FR-LIB-004, FR-LIB-005 |
+| OP-2 | Meaning of `deviceStatus` and the unknown reply fields | FR-LIB-006 |
+| OP-3 | Case of the hexadecimal frame length (lowercase assumed) | FR-LIB-001 |
+| OP-8 | Persistent session: longer session lifetime, keep-warm push and contention with another controller still pending | FR-LIB-009 |
+| OP-9 | Resolved 2026-12-11: state code 1 after switching the base on, until the kettle is lifted and set back, is `needs_reseat`; temperature and level readings in this state are not verified and are decoded as on the base | FR-LIB-004 |
