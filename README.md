@@ -82,12 +82,12 @@ troubleshooting; remove your IMEI and addresses before sharing logs.
 
 - [API reference](https://oleksiyantonov.github.io/aioappkettle/api.html)
 - [Protocol and design](https://oleksiyantonov.github.io/aioappkettle/design.html)
-- [Requirements](https://oleksiyantonov.github.io/aioappkettle/requirements/index.html) and
-  [traceability](https://oleksiyantonov.github.io/aioappkettle/requirements/traceability.html)
+- [Requirements](https://oleksiyantonov.github.io/aioappkettle/requirements/index.html)
+  and [traceability](https://oleksiyantonov.github.io/aioappkettle/requirements/traceability.html)
 - [Versioning](https://oleksiyantonov.github.io/aioappkettle/versioning.html)
   and [changelog](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CHANGELOG.md)
-- [Contributing](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CONTRIBUTING.md) and
-  [security policy](https://github.com/OleksiyAntonov/aioappkettle/blob/main/SECURITY.md)
+- [Contributing](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CONTRIBUTING.md)
+  and [security policy](https://github.com/OleksiyAntonov/aioappkettle/blob/main/SECURITY.md)
 
 ## License
 

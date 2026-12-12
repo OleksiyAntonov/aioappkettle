@@ -3,8 +3,10 @@
 .DEFAULT_GOAL := help
 UV ?= uv
 PY ?= 3.14
+# Same rule engine (markdownlint 0.42.2) as the VS Code markdownlint extension.
+MARKDOWNLINT ?= npx --yes markdownlint-cli2@0.24.2
 
-.PHONY: help setup lint format typecheck reuse test traceability traceability-check docs docs-serve check build clean \
+.PHONY: help setup markdownlint lint format typecheck reuse test traceability traceability-check docs docs-serve check build clean \
 	version-show version-check version-bump version-major version-minor version-patch
 
 help: ## Show available targets
@@ -16,6 +18,9 @@ setup: ## Create the virtual environment with all dev dependencies
 lint: ## Run ruff lint and format checks
 	$(UV) run ruff check .
 	$(UV) run ruff format --check .
+
+markdownlint: ## Lint all Markdown files (needs Node.js)
+	$(MARKDOWNLINT)
 
 format: ## Apply ruff fixes and formatting
 	$(UV) run ruff check --fix .
@@ -61,7 +66,7 @@ docs: ## Build the documentation site (warnings are errors)
 docs-serve: ## Serve the documentation with live reload on http://127.0.0.1:8000
 	$(UV) run sphinx-autobuild docs docs/_build/html
 
-check: lint typecheck reuse test traceability-check version-check docs ## Run every local quality gate
+check: lint markdownlint typecheck reuse test traceability-check version-check docs ## Run every local quality gate
 
 build: ## Build the sdist and wheel
 	$(UV) build

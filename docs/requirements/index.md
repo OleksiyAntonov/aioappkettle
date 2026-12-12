@@ -48,7 +48,8 @@ The library is a component of the AppKettle system. The system level is
 owned by the system repository
 [`ha-appkettle`](https://github.com/OleksiyAntonov/ha-appkettle):
 stakeholder needs (`STK`), safety requirements (`SR`) and the remaining
-quality, security and legal requirements. Those documents live there and are not copied here.
+quality, security and legal requirements. Those documents live there and are not
+copied here.
 
 - Every requirement in this repository has the `Owner` value `Library`.
 - The `Source` column cites system stakeholder needs (`STK-*`); they

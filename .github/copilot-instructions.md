@@ -81,8 +81,9 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
 7. **Git.** Never commit, tag or push autonomously.
 8. **Lint rules.** When adding or changing a lint/CI rule, update this file
    in the same change with the resulting permanent requirement.
-9. **Changelog.** Add user-visible changes under *Unreleased* in
-   `CHANGELOG.md`.
+9. **Changelog.** Until the first release is published, keep *Unreleased*
+   in `CHANGELOG.md` empty and add no entries. Afterwards, add user-visible
+   changes under *Unreleased*.
 10. **Documentation site.** Write documentation in MyST Markdown, not RST
     (autodoc only inside `eval-rst`). `make docs` must build without
     warnings; fix broken links and anchors instead of suppressing them.

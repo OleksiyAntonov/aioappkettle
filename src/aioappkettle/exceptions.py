@@ -40,6 +40,18 @@ class AppKettleIdentityError(AppKettleProtocolError):
 class AppKettleCommandRejectedError(AppKettleError):
     """A command was refused by a safety check or by the kettle."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        api: str | None = None,
+        reply_content: bytes | None = None,
+    ) -> None:
+        """Store protocol details when the kettle rejected a command."""
+        self.api = api
+        self.reply_content = reply_content
+        super().__init__(message)
+
 
 class AppKettleNotSupportedError(AppKettleError):
     """The requested operation is not implemented by this library version."""

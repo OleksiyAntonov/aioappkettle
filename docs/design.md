@@ -224,8 +224,9 @@ invalidated and `on_disconnect` is called once. Only valid status resets the
 watchdog. A request timeout fails only that request while status still
 arrives: the session remembers the unanswered API code and discards its late
 reply. Because reply serials do not identify the request, the same command is
-never sent again on that session; sending it again opens a new session. Reconnection is the caller's task; the library never replays
-commands. `async_disconnect` and context exit release the reader and socket.
+never sent again on that session; sending it again opens a new session.
+Reconnection is the caller's task; the library never replays commands.
+`async_disconnect` and context exit release the reader and socket.
 
 **Identity (FR-LIB-011, SR-013).** Every `_Session` records the IMEI
 reported in each frame; the request contains none, so it is not an echo.
@@ -238,12 +239,12 @@ reuses a connected persistent session.
 **Commands (FR-LIB-005).** Boil validates its ranges before connecting
 (SR-008), reads the status in the same session, refuses off the base, wakes
 the kettle (API 41) unless it is heating or keeping warm and then sends
-API 39. A NACK raises `AppKettleCommandRejectedError` without discarding a
-healthy session. A timeout keeps a session that still receives status, so a
-stop queued behind an unanswered command is sent at once; cancellation closes
-the session. A command queued while the session closes is sent once on a new
-session, never after it was sent (SR-004). Stop has no state precondition
-(SR-003).
+API 39. A NACK raises `AppKettleCommandRejectedError` with the API name and
+raw reply content, without discarding a healthy session. A timeout keeps a
+session that still receives status, so a stop queued behind an unanswered
+command is sent at once; cancellation closes the session. A command queued
+while the session closes is sent once on a new session, never after it was
+sent (SR-004). Stop has no state precondition (SR-003).
 
 **Addresses (FR-LIB-010).** `asyncio.open_connection` resolves a DNS name on
 every connection and the unicast probe resolves it (IPv4 only) before
@@ -295,15 +296,16 @@ increase in both values (FR-LIB-008).
 - **Runtime:** Python 3.14 standard library only.
 - **Development tools:** ruff (MIT), mypy (MIT), pytest (MIT),
   pytest-asyncio (Apache-2.0), pytest-cov (MIT), pytest-socket (MIT),
-  hatchling (MIT), Sphinx (BSD). REUSE (GPL-3.0 and others) is only run as a
-  separate tool and is never distributed or imported.
+  hatchling (MIT), Sphinx (BSD), markdownlint-cli2 (MIT, run with `npx`).
+  REUSE (GPL-3.0 and others) is only run as a separate tool and is never
+  distributed or imported.
 
 ## 9. Verification strategy
 
 | Level | Means |
 | --- | --- |
 | Unit | pytest, loopback TCP server, mocked UDP transport; pytest-socket blocks all other sockets (SR-009) |
-| Static | ruff, strict mypy, REUSE lint, traceability check |
+| Static | ruff, markdownlint, strict mypy, REUSE lint, traceability check |
 | System | Through a consuming application, manual tests against a real kettle only with owner approval (SR-009) |
 
 Coverage threshold: 95 %.
@@ -319,6 +321,12 @@ development build. In that test, keep-warm stop (3C) during heating went
 unanswered, its timeout invalidated the session, and a stop queued behind it
 was never sent. The library now keeps a session that still receives status
 after a request timeout and sends the queued command on it (FR-LIB-009).
+The retest at 16:48 on 2026-12-12 with the rebuilt development build
+confirmed this: 3C (serial 5) went unanswered for 10 s, the queued stop
+(3A, serial 6) was sent on the same session at the moment of the timeout,
+without a reconnect, and was acknowledged 0.7 s later; heating stopped.
+No late 3C reply arrived. At 16:56, keep-warm start (3B) sent while heating
+was likewise unanswered, and a following stop was acknowledged.
 
 | Requirement | Confirmed on the kettle | Verified by tests only | Pending live check |
 | --- | --- | --- | --- |
@@ -326,11 +334,11 @@ after a request timeout and sends the queued command on it (FR-LIB-009).
 | FR-LIB-002 | `KeepConnect`, first frame without a request, `app_cmd` 62 requests answered with the same API, reply checksum, persistent session reuse | Serial number wrap-around, timeouts and error mapping | — |
 | FR-LIB-003 | Broadcast probe and replies (kettle pick list during setup) | — | — |
 | FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base | Unknown state codes, short status block | Keep-warm remaining time (keep-warm not yet observed) |
-| FR-LIB-005 | Boil, stop and standby acknowledged; boil refused off base; boil from standby (wake 41) | Negative acknowledgement, stop queued behind an unanswered command on a live or closed session | Keep-warm start (3B) and stop (3C); stop queued behind an unanswered command |
+| FR-LIB-005 | Boil, stop and standby acknowledged; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged | Negative acknowledgement, stop queued behind a closed session | Keep-warm start (3B) and stop (3C) outside heating |
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
 | FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |
-| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection | Malformed status, 45 s watchdog, no command replay, release on exit, request timeout keeps a live session, late reply discarded | Stop sent at once after an unanswered command |
+| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection; request timeout keeps the session and a queued stop is sent and acknowledged on it | Malformed status, 45 s watchdog, no command replay, release on exit, late reply discarded | — |
 | FR-LIB-010 | Setup by DNS name; wrong DNS name and IP address rejected on reconfiguration | IPv6, URLs and invalid IPv4 rejected; resolution at every connection | — |
 | FR-LIB-011 | Real IMEI in the kettle's TCP frames (shown as serial number) | Missing or foreign IMEI, later frame with another IMEI | — |
 | NFR-PERF-002 | — | 10 s request timeout, 45 s reader expiry | — |
@@ -342,7 +350,7 @@ them; only those affecting the library are listed here.
 
 | ID | Topic | Blocks |
 | --- | --- | --- |
-| OP-1 | Across layer implemented from the reference. Observed 2026-12-11: unsolicited frame after `KeepConnect`, status block, reply checksum and acknowledgements of 39, 3A and 42. Wake (41) from standby observed on the owner's live test. Keep-warm stop (3C) sent while heating with keep-warm armed was not answered within 10 s; whether the kettle answers 3C in that state is unknown. Still to be observed: keep-warm (3B, 3C, remaining time) | FR-LIB-004, FR-LIB-005 |
+| OP-1 | Across layer implemented from the reference. Observed 2026-12-11: unsolicited frame after `KeepConnect`, status block, reply checksum and acknowledgements of 39, 3A and 42. Wake (41) from standby observed on the owner's live test. While heating, keep-warm stop (3C, keep-warm armed) and keep-warm start (3B) got neither an acknowledgement nor a late reply (2026-12-12, two tests); stop (3A) in the same state was acknowledged. Still to be observed: 3B and 3C outside heating, keep-warm remaining time | FR-LIB-004, FR-LIB-005 |
 | OP-2 | Meaning of `deviceStatus` and the unknown reply fields; the library decodes only the observed base flag and raw level | — |
 | OP-3 | Case of the hexadecimal frame length (lowercase assumed) | FR-LIB-001 |
 | OP-8 | Persistent session confirmed 2026-12-11 (push, connection loss and reconnection); longer session lifetime, keep-warm push and contention with another controller are still unknown | — |

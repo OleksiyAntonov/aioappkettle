@@ -7,11 +7,12 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Setup
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.14.2 or newer.
+Requires [uv](https://docs.astral.sh/uv/), Python 3.14.2 or newer and
+[Node.js](https://nodejs.org/) (for markdownlint via `npx`).
 
 ```bash
 make setup   # uv sync --python 3.14
-make check   # ruff, mypy, reuse, pytest with coverage, traceability, docs
+make check   # ruff, markdownlint, mypy, reuse, pytest with coverage, traceability, docs
 make docs-serve  # documentation preview at http://127.0.0.1:8000
 ```
 
@@ -36,7 +37,8 @@ Run `make help` for all targets.
 - **Safety:** read the [safety constraints](docs/requirements/safety-constraints.md)
   first. Never send commands to a real kettle from automated tests; network
   tests use loopback servers only.
-- **Changelog:** add an entry under *Unreleased* in `CHANGELOG.md`.
+- **Changelog:** keep *Unreleased* in `CHANGELOG.md` empty until the first
+  release is published; afterwards add an entry there for each change.
 - **Versions:** bump only with the `make version-*` targets; see
   [docs/versioning.md](docs/versioning.md).
 

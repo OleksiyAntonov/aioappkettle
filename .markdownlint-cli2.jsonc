@@ -1,0 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+// SPDX-License-Identifier: Apache-2.0
+// markdownlint-cli2 file selection; rules live in .markdownlint.jsonc.
+{
+  "globs": ["**/*.md"],
+  "ignores": [".venv/**", "node_modules/**", "dist/**", "build/**", "docs/_build/**"],
+  "gitignore": true
+}

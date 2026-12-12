@@ -152,7 +152,11 @@ class _Session:
             if reply.api != api.value:
                 continue
             if api is not Api.GET_STATUS and not reply.accepted:
-                raise AppKettleCommandRejectedError(f"Kettle rejected command {api.name}")
+                raise AppKettleCommandRejectedError(
+                    f"Kettle rejected command {api.name}",
+                    api=api.name,
+                    reply_content=reply.content,
+                )
             return reply
 
 
@@ -265,7 +269,11 @@ class _PushSession(_Session):
             await self._writer.drain()
             reply = await future
             if api is not Api.GET_STATUS and not reply.accepted:
-                raise AppKettleCommandRejectedError(f"Kettle rejected command {api.name}")
+                raise AppKettleCommandRejectedError(
+                    f"Kettle rejected command {api.name}",
+                    api=api.name,
+                    reply_content=reply.content,
+                )
             return reply
         finally:
             if future.done() and not future.cancelled():

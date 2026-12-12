@@ -136,10 +136,12 @@ async def test_boil_off_base_is_refused(serve: Any) -> None:
 
 
 async def test_nack_stops_the_sequence(serve: Any) -> None:
-    kettle = FakeKettle({"36": STANDBY_STATUS, "41": b"\x00"})
-    with pytest.raises(AppKettleCommandRejectedError, match="KETTLE_ON"):
+    kettle = FakeKettle({"36": STANDBY_STATUS, "41": ACK, "39": b"\x00\x01"})
+    with pytest.raises(AppKettleCommandRejectedError, match="START_BOIL") as err:
         await (await _client(serve, kettle)).async_boil(100)
-    assert [api for api, _ in kettle.requests] == ["36", "41"]
+    assert err.value.api == "START_BOIL"
+    assert err.value.reply_content == b"\x00\x01"
+    assert [api for api, _ in kettle.requests] == ["36", "41", "39"]
 
 
 @pytest.mark.parametrize(
