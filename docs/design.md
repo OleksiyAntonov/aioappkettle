@@ -345,15 +345,21 @@ In one ready-state observation at 65 °C, the target changed from 80 to
 completion, ready status twice reported 3 minutes, whereas after manual
 3A stop it reported 0. After power cycling, needs re-seat reported raw
 level approximately 720–730; after reseating without changing the water,
-ready reported approximately 790–800. The cause is unknown. The new
-level-hiding behavior has not yet been verified on the kettle.
+ready reported approximately 790–800. The cause is unknown. On 2026-12-13
+the updated build showed an unknown level in needs re-seat and a raw level
+of 841 after reseating. At 59 °C, 4A `03` received `C8` but no keep-warm
+transition was observed. After supervised heating to 70 °C, 4A `03`
+received `C8` and started a cycle which counted down 3, 2, 1, then returned
+to ready with a reported duration of 3 minutes. The owner later confirmed
+60 °C as the boundary. A separate 4A `03` in standby at 66 °C returned
+`00`. The library does not enforce these state or temperature conditions.
 
 | Requirement | Confirmed on the kettle | Verified by tests only | Pending live check |
 | --- | --- | --- | --- |
 | FR-LIB-001 | Wire frames in both directions | Malformed frames | — |
 | FR-LIB-002 | `KeepConnect`, first frame without a request, `app_cmd` 62 requests answered with the same API, reply checksum, persistent session reuse | Serial number wrap-around, timeouts and error mapping | — |
 | FR-LIB-003 | Broadcast probe and replies (kettle pick list during setup) | — | — |
-| FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base; keep-warm countdown observed | Unknown state codes, short status block, needs re-seat level hidden | Needs re-seat level hiding in updated build |
+| FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base; level hidden in needs re-seat; keep-warm countdown observed | Unknown state codes, short status block | — |
 | FR-LIB-005 | Boil, stop, standby and standalone 4A acknowledged; three-minute countdown; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged; 3A stopped active keep-warm | Duration validation, no fallback on NACK; stop queued behind a closed session, late replies | — |
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
@@ -374,4 +380,4 @@ them; only those affecting the library are listed here.
 | OP-2 | Meaning of `deviceStatus` and the unknown reply fields; the library decodes only the observed base flag and raw level | — |
 | OP-3 | Case of the hexadecimal frame length (lowercase assumed) | FR-LIB-001 |
 | OP-8 | Persistent session confirmed 2026-12-11 (push, connection loss and reconnection); longer session lifetime, keep-warm push and contention with another controller are still unknown | — |
-| OP-9 | State code 1 after switching the base on, until the kettle is lifted and set back, is `needs_reseat`. Temperature remains available but its accuracy is unverified; the raw level is hidden after differing before and after reseating. Live verification of hiding remains pending. | FR-LIB-004 |
+| OP-9 | State code 1 after switching the base on, until the kettle is lifted and set back, is `needs_reseat`. Temperature remains available but its accuracy is unverified; the raw level is hidden after differing before and after reseating. Hiding and recovery were verified on the owner's kettle. | FR-LIB-004 |

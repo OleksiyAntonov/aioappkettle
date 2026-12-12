@@ -37,7 +37,7 @@
       "id": "FR-LIB-004",
       "document": "functional.md",
       "requirement": "The library shall read the kettle status with Across API 36 and decode state (off base, needs re-seat (code 1), standby, ready, heating, keep warm, otherwise unknown) together with the raw state code, temperature, target temperature, the uncalibrated water level and keep-warm remaining (seconds rounded up to minutes); temperature and level shall be `None` off the base, and the level shall be `None` in needs re-seat.",
-      "status": "Implemented (live verification pending: needs re-seat level)",
+      "status": "Verified",
       "sources": [
         "STK-001"
       ],
