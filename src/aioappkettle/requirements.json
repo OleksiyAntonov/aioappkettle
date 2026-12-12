@@ -46,8 +46,8 @@
     {
       "id": "FR-LIB-005",
       "document": "functional.md",
-      "requirement": "The library shall provide boil (target 40–100 °C, keep warm 0–30 min), stop (3A), keep-warm start (3B) and stop (3C) and standby (42) commands. Boil shall read the status in the same session, refuse when the kettle is off its base, wake it (41) unless it is heating or keeping warm and then send 39 with the target and keep-warm time. A negative acknowledgement shall raise `AppKettleCommandRejectedError` with the rejected API and raw reply content when available. A command queued behind an unanswered request shall be sent on the same session when it is still valid (FR-LIB-009), or once on a new session when the session closed meanwhile, instead of failing unsent.",
-      "status": "Implemented (live verification pending: keep-warm start and stop outside heating)",
+      "requirement": "The library shall provide boil (target 40–100 °C, keep warm 0–30 min), stop (3A), keep-warm start (4A, one duration byte of 1–30 min) and standby (42) commands. It shall validate the keep-warm start duration before connecting and send 4A without automatic wake or fallback; stop uses 3A. Boil shall read the status in the same session, refuse when the kettle is off its base, wake it (41) unless it is heating or keeping warm and then send 39 with the target and keep-warm time. A negative acknowledgement shall raise `AppKettleCommandRejectedError` with the rejected API and raw reply content when available. A command queued behind an unanswered request shall be sent on the same session when it is still valid (FR-LIB-009), or once on a new session when the session closed meanwhile, instead of failing unsent.",
+      "status": "Implemented (live verification pending: keep-warm start 4A)",
       "sources": [
         "STK-002"
       ],

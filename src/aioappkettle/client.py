@@ -569,13 +569,11 @@ class AppKettleClient:
         """Stop heating or keep-warm (API 3A); always permitted (SR-003)."""
         await self._async_command(Api.STOP_BOIL)
 
-    async def async_keep_warm_start(self) -> None:
-        """Start keeping the water warm (API 3B)."""
-        await self._async_command(Api.START_KEEP_WARM)
-
-    async def async_keep_warm_stop(self) -> None:
-        """Stop keeping the water warm (API 3C)."""
-        await self._async_command(Api.STOP_KEEP_WARM)
+    async def async_keep_warm_start(self, keep_warm_min: int) -> None:
+        """Start keep-warm for 1-30 minutes (API 4A), without wake or fallback."""
+        duration = _validate_range("keep_warm_min", keep_warm_min, 1, MAX_KEEP_WARM_MIN)
+        async with self._async_session((Api.START_KEEP_WARM,)) as session:
+            await session.async_request(Api.START_KEEP_WARM, bytes([duration]))
 
     async def async_standby(self) -> None:
         """Put the kettle into standby (API 42)."""

@@ -20,6 +20,7 @@ the Apache License 2.0.
 :maxdepth: 2
 
 api
+protocol
 unsupported-commands
 ```
 

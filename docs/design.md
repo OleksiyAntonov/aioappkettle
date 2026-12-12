@@ -56,6 +56,9 @@ flowchart LR
 
 ## 3. Protocol
 
+The separate [protocol implementation profile](protocol.md) provides the
+wire formats, evidence and security considerations in a specification style.
+
 Protocol facts were re-implemented from the public documentation of the
 MIT-licensed project Michael-Hutchinson/appkettle (README; discovery reply
 layout from `src/discovery.ts`). No code was copied.
@@ -67,7 +70,7 @@ Projects without a license or under GPL were not used as code sources.
 `{"app_cmd": "62", "imei": "<IMEI>", "SubDev": "", "data2": "<Across hex>"}`.
 The length is the JSON byte length (maximum 255).
 
-### 3.2 Across layer (implemented from the reference, observed on the owner's kettle)
+### 3.2 Across layer (implemented; live verification varies by API)
 
 `AA | length (2 bytes) | prefix 0000 | message ID (6 bytes, zero) | serial |
 API | retain 0000 | content | checksum`, written as uppercase hex in
@@ -88,9 +91,14 @@ reference, OP-1). Requests used:
 | 41 | Wake from standby | none |
 | 39 | Boil | `00`, target °C, keep-warm minutes, `00`, `00` |
 | 3A | Stop | none |
-| 3B | Keep warm on | none |
-| 3C | Keep warm off | none |
 | 42 | Standby | none |
+| 4A | Start keep-warm | one byte, duration in minutes (1–30) |
+
+The [AppKettle Revival protocol](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md)
+reports 4A working on one kettle; it has not been checked on the owner's
+kettle. Start sends 4A directly, without automatic wake or fallback;
+`async_stop` uses 3A for both heating and keep-warm. The former 3B and 3C
+mappings are not implemented.
 
 Status block (after an optional leading `C8`): pad, state, keep-warm
 remaining seconds (2 bytes), temperature, target temperature, raw water level
@@ -333,8 +341,8 @@ was likewise unanswered, and a following stop was acknowledged.
 | FR-LIB-001 | Wire frames in both directions | Malformed frames | — |
 | FR-LIB-002 | `KeepConnect`, first frame without a request, `app_cmd` 62 requests answered with the same API, reply checksum, persistent session reuse | Serial number wrap-around, timeouts and error mapping | — |
 | FR-LIB-003 | Broadcast probe and replies (kettle pick list during setup) | — | — |
-| FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base | Unknown state codes, short status block | Keep-warm remaining time (keep-warm not yet observed) |
-| FR-LIB-005 | Boil, stop and standby acknowledged; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged | Negative acknowledgement, stop queued behind a closed session | Keep-warm start (3B) and stop (3C) outside heating |
+| FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base; keep-warm countdown observed after boil | Unknown state codes, short status block | — |
+| FR-LIB-005 | Boil, stop and standby acknowledged; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged; 3A stopped active keep-warm | 4A payload, duration validation, no wake or fallback; negative acknowledgement, stop queued behind a closed session, late replies | Keep-warm start (4A) and its duration on the owner's kettle |
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
 | FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |
@@ -350,7 +358,7 @@ them; only those affecting the library are listed here.
 
 | ID | Topic | Blocks |
 | --- | --- | --- |
-| OP-1 | Across layer implemented from the reference. Observed 2026-12-11: unsolicited frame after `KeepConnect`, status block, reply checksum and acknowledgements of 39, 3A and 42. Wake (41) from standby observed on the owner's live test. While heating, keep-warm stop (3C, keep-warm armed) and keep-warm start (3B) got neither an acknowledgement nor a late reply (2026-12-12, two tests); stop (3A) in the same state was acknowledged. Still to be observed: 3B and 3C outside heating, keep-warm remaining time | FR-LIB-004, FR-LIB-005 |
+| OP-1 | Across layer implemented from the references. Wake 41 and boil 39 were acknowledged; the keep-warm countdown and stop 3A during keep-warm were observed on the owner's kettle. The removed 3B/3C commands went unanswered. API 4A is reported working by a third party on one kettle but remains untested on the owner's kettle. | FR-LIB-004, FR-LIB-005 |
 | OP-2 | Meaning of `deviceStatus` and the unknown reply fields; the library decodes only the observed base flag and raw level | — |
 | OP-3 | Case of the hexadecimal frame length (lowercase assumed) | FR-LIB-001 |
 | OP-8 | Persistent session confirmed 2026-12-11 (push, connection loss and reconnection); longer session lifetime, keep-warm push and contention with another controller are still unknown | — |

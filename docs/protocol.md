@@ -1,0 +1,249 @@
+<!--
+SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# AppKettle Local Protocol: Implementation Profile
+
+| Item | Value |
+| --- | --- |
+| Status | Informational, work in progress |
+| Scope | `aioappkettle` local protocol implementation |
+| Evidence | One owner's kettle, firmware 0.4.9, and cited third-party research |
+
+## Abstract
+
+This document describes the local discovery, framing, status and command
+formats implemented by `aioappkettle`. It distinguishes observations on one
+physical kettle from third-party reports and implementation choices. It is
+intended to help implementers interoperate with the device, not to define the
+manufacturer's complete protocol.
+
+## 1. Status and conventions
+
+This is an unofficial, RFC-style project document. It is not an IETF Internet
+Standard, an Internet-Draft submitted to the IETF, a published RFC, a DIN
+standard, or manufacturer documentation. Implementations and other firmware
+versions may differ.
+
+This profile describes what this library sends and accepts; it does not
+assert requirements on every possible kettle or client. Lowercase words such
+as "must" and "should" have their ordinary meaning. The capitalized
+requirement terms in BCP 14 are not used to claim protocol-wide requirements.
+All examples are synthetic.
+
+Evidence labels in this document:
+
+- **Observed**: observed on the owner's single kettle, firmware 0.4.9.
+- **Reported**: documented by a third party, not confirmed on that kettle.
+- **Profile**: a library choice, validation rule or implementation limit.
+- **Unknown**: insufficient evidence for a protocol-wide conclusion.
+
+The [design](design.md) records detailed verification and unresolved
+questions; [library requirements](requirements/index.md) govern the
+implementation.
+
+## 2. Transport and session
+
+The profile uses IPv4, TCP port 6002 for commands and status, and UDP port
+15103 for discovery. These are local-network interfaces, not an authenticated
+cloud API. The kettle is reported to serve one client at a time; users should
+disconnect other controllers before use.
+
+The client sends the literal ASCII frame `##000bKeepConnect&&` after opening
+a TCP session. It waits for a decodable Across frame and checks the `imei`
+reported by the kettle against the configured identifier before sending an
+Across request. This identifier is a device identifier, not evidence that it
+is a GSM IMEI and not an authentication credential.
+
+For persistent connections the library uses one reader, serializes requests,
+and consumes pushed status updates. By default it closes a session after
+45 seconds without a valid status. It does not automatically replay a command.
+The default timeout for an exchange is 10 seconds; timeouts are configurable.
+These are **profile** choices, not established device limits.
+
+## 3. Outer frame
+
+An Across packet is transported as hexadecimal text inside a JSON object.
+The library emits this frame:
+
+```text
+##00<length><JSON>&&
+```
+
+`<length>` is two hexadecimal digits containing the JSON byte length, from
+`00` through `ff`. The JSON is UTF-8 encoded; the generated length is
+lowercase hexadecimal. Larger payloads are rejected by this implementation.
+The decoder requires a valid length and a JSON object. The initial
+`KeepConnect` frame in Section 2 is a special non-JSON frame.
+
+Requests contain `app_cmd: "62"`, the configured `imei`, an empty `SubDev`,
+and `data2` with the Across packet. Replies use `data3` for Across data. A
+synthetic request using serial 1 and API `41` is:
+
+```text
+##005a{"app_cmd":"62","imei":"TEST-1234","SubDev":"","data2":"AA000D000000000000000001410000B0"}&&
+```
+
+TCP is a byte stream: frames can arrive split across reads or together. This
+library extracts frames using their prefix and suffix, then validates the
+outer length and JSON. Other possible framing variants are outside this
+profile.
+
+## 4. Across packet
+
+The decoded byte layout before stuffing is:
+
+| Field | Bytes | Profile encoding |
+| --- | --- | --- |
+| Head | 1 | `AA` |
+| Length | 2 | Big-endian count from prefix through checksum |
+| Prefix | 2 | `0000` for the operational requests in Section 5 |
+| Message ID | 6 | Zero |
+| Serial | 1 | Request counter from 1 to 255, wrapping to 1 |
+| API | 1 | Command or status code |
+| Retain | 2 | Zero |
+| Content | Variable | API-specific bytes |
+| Checksum | 1 | Inverted low byte of the stuffed-byte sum |
+
+For outgoing packets, each `AA` byte after the initial head is followed by
+`55`. First compute the length from the unstuffed message and checksum; stuff
+the length and message bytes; then XOR the low byte of their sum with `FF` to
+obtain the checksum. Stuff the checksum too if it equals `AA`.
+
+The library un-stuffs received packets and checks their head and minimum
+length. **It does not validate the received Across length or checksum**.
+The outer frame length is checked separately. Do not treat successful parsing
+as proof of packet integrity.
+
+Replies are matched to an outstanding request by API code, not by serial.
+After a timeout on a persistent connection, a late reply for that API is
+discarded; a later request for the same API uses a new session if the earlier
+reply is still outstanding. A timeout does not prove that the kettle did not
+execute a command.
+
+## 5. Commands
+
+All codes and contents below are hexadecimal unless noted otherwise. The
+following table describes the library profile, not a complete command list.
+For commands other than a status request, the library interprets a reply whose
+first content byte is `C8` as accepted; other or empty content is reported as
+a rejection. The precise meanings of other reply bytes remain **unknown**.
+
+| API | Operation | Request content | Evidence |
+| --- | --- | --- | --- |
+| `36` | Read status | Empty | Observed |
+| `39` | Start heating | `00`, target °C, keep-warm minutes, `00`, `00` | Observed |
+| `3A` | Stop | Empty | Observed during heating and active keep-warm |
+| `41` | Wake | Empty | Observed |
+| `42` | Standby | Empty | Observed |
+| `4A` | Start keep-warm | One byte: duration in minutes | Reported; local verification pending |
+
+For `39`, the profile accepts a target of 40–100 °C and a keep-warm duration
+of 0–30 minutes, where zero requests no keep-warm after heating. It checks
+status first, refuses an off-base kettle and sends `41` unless the kettle is
+already heating or keeping warm. The final two bytes remain zero; their
+meaning is not verified by this project.
+
+For standalone `4A`, the profile accepts 1–30 minutes, sends no automatic
+wake, and uses no fallback command. A third-party report describes `4A`
+working on one kettle after a boil, with water at least 60 °C, and being
+refused in standby. These conditions and behavior have not been independently
+verified on the owner's kettle. In particular, the profile does not infer a
+successful state change from a sent request or a timeout.
+
+The old `3B` and `3C` mappings appear in third-party material, but did not
+receive replies in the owner's tests and are not sent by this profile.
+Ordinary stop `3A` was observed to terminate active keep-warm; stopping while
+heating also stops the heating operation.
+
+These are synthetic Across packets produced by the library, excluding the
+outer JSON frame:
+
+| Operation | Serial | Content | Packet |
+| --- | --- | --- | --- |
+| Wake | 1 | Empty | `AA000D000000000000000001410000B0` |
+| Heat to 80 °C, keep warm 3 min | 2 | `0050030000` | `AA001200000000000000000239000000500300005F` |
+| Stop | 3 | Empty | `AA000D0000000000000000033A0000B5` |
+| Start keep-warm 5 min | 4 | `05` | `AA000E0000000000000000044A0000059E` |
+
+Examples show formatting only. They are not authorization to send packets or
+evidence that a particular kettle accepts an operation.
+
+## 6. Status data
+
+The library removes a leading `C8` acknowledgement only when the content is
+exactly 11 bytes, then interprets the status block as follows. Multi-byte
+numeric fields are big-endian.
+
+| Offset | Bytes | Interpretation |
+| --- | --- | --- |
+| 0 | 1 | Reserved/unknown |
+| 1 | 1 | State code |
+| 2 | 2 | Keep-warm time remaining, seconds |
+| 4 | 1 | Temperature, °C |
+| 5 | 1 | Target temperature, °C |
+| 6 | 2 | Raw water level |
+| 8 | 2 | Reserved/unknown; not required by the parser |
+
+State codes are `0` off base, `1` needs re-seat, `2` standby, `3` ready,
+`4` heating and `5` keep-warm. Other codes are exposed as unknown, with the
+raw code preserved. State `1` reflects an observation on the owner's kettle,
+not a confirmed manufacturer definition. The library rounds seconds remaining
+up to whole minutes and hides temperature and water level when off base.
+
+The raw level is not assumed to be millilitres. Optional local calibration
+converts it using user-measured points; calibration does not configure the
+kettle. Status frames and the 3-minute countdown were observed on the owner's
+kettle.
+
+## 7. Discovery
+
+The client sends ASCII `Probe#YYYY-MM-DD-HH-MM-SS-1` to UDP port 15103, using
+local time. Broadcast discovery sends it to the selected broadcast address;
+host probing sends the same probe to the resolved IPv4 address. The observed
+kettle broadcasts its reply to port 15103 on its own subnet even for a
+unicast probe. Across routed networks a probe can therefore be transmitted
+without its reply reaching the client.
+
+The parser accepts ASCII fields separated by `#`: field 0 is the device
+identifier, field 3 is the firmware string, and fields 6 onward form a JSON
+object. Other fields are not interpreted. For `deviceStatus`, a 20-hex-digit
+value is required for the currently supported partial decoding: byte 1 is
+used as an on-base flag and bytes 6–7 as a raw big-endian level. Other
+interpretations are hypotheses; see [design](design.md).
+
+## 8. Failure, safety and security considerations
+
+The protocol has no authentication or encryption in the implemented local
+mode. A reachable client can potentially control a heating appliance; an IMEI
+comparison prevents accidental cross-device control but does not authenticate
+the device or client. Restrict network access and operate the appliance only
+with water and under supervision.
+
+Do not automatically retry a timed-out heating command: execution is
+uncertain. Inspect subsequent status and physical indicators instead. A
+negative acknowledgement is reported rather than silently treated as success.
+Other commands, including Wi-Fi, configuration and firmware operations, are
+outside the profile; see [unsupported commands](unsupported-commands.md).
+
+Diagnostic logs can contain network addresses and device identifiers. Remove
+them before sharing. Examples in this document do not contain real device
+identifiers, addresses or captures.
+
+## 9. IANA considerations
+
+This unofficial document makes no IANA requests and does not register ports,
+protocol values or names.
+
+## 10. References
+
+- [RFC 7322: RFC Style Guide](https://www.rfc-editor.org/info/rfc7322).
+- [RFC 2119](https://www.rfc-editor.org/info/rfc2119) and
+  [RFC 8174](https://www.rfc-editor.org/info/rfc8174): BCP 14 terminology.
+- [Michael-Hutchinson/appkettle](https://github.com/Michael-Hutchinson/appkettle):
+  independent public protocol implementation.
+- [AppKettle Revival protocol](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md):
+  third-party report for `4A`; the project also cites the preceding reference.
+- [Design and live verification](design.md): project observations, detailed
+  evidence and open questions.

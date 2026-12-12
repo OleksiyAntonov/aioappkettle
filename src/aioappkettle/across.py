@@ -48,10 +48,9 @@ class Api(StrEnum):
     GET_STATUS = "36"
     START_BOIL = "39"
     STOP_BOIL = "3A"
-    START_KEEP_WARM = "3B"
-    STOP_KEEP_WARM = "3C"
     KETTLE_ON = "41"
     STANDBY = "42"
+    START_KEEP_WARM = "4A"
 
 
 _STATES: Final = {

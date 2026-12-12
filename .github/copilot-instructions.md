@@ -69,7 +69,8 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
    - Never retry or replay non-idempotent commands; stop has no state
      precondition.
    - Check the kettle's IMEI in every TCP session before any Across request.
-   - Validate command ranges (40–100 °C, 0–30 min) before connecting.
+   - Validate command ranges before connecting: boil 40–100 °C and 0–30 min
+     keep-warm; standalone keep-warm start 1–30 min.
    - Never send commands to a real kettle without explicit user approval.
      Tests use the loopback test server or mocked transports only.
 5. **Licensing.** Every file carries the SPDX header naming

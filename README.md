@@ -27,8 +27,11 @@ Used by: [`ha-appkettle`](https://github.com/OleksiyAntonov/ha-appkettle).
 ## Features
 
 - Persistent TCP session with pushed status (`KettleStatus`) and serialised
-  commands: boil, stop, keep warm on/off, standby. Commands are never
-  retried or replayed.
+  commands: boil, stop, keep-warm start, standby. Standalone
+  `async_keep_warm_start(keep_warm_min)` accepts 1–30 minutes, without
+  automatic wake or fallback; `async_stop()` stops heating or keep-warm.
+  API 4A is supported by a third-party source only and has not been tested
+  on the owner's kettle. Commands are never retried or replayed.
 - The kettle's identity (IMEI) is checked in every TCP session before any
   request; another device is never controlled.
 - UDP discovery (`async_discover`) and unicast probe (`async_probe_host`)
@@ -81,7 +84,8 @@ troubleshooting; remove your IMEI and addresses before sharing logs.
 ## Documentation
 
 - [API reference](https://oleksiyantonov.github.io/aioappkettle/api.html)
-- [Protocol and design](https://oleksiyantonov.github.io/aioappkettle/design.html)
+- [Protocol specification](https://oleksiyantonov.github.io/aioappkettle/protocol.html)
+- [Design](https://oleksiyantonov.github.io/aioappkettle/design.html)
 - [Requirements](https://oleksiyantonov.github.io/aioappkettle/requirements/index.html)
   and [traceability](https://oleksiyantonov.github.io/aioappkettle/requirements/traceability.html)
 - [Versioning](https://oleksiyantonov.github.io/aioappkettle/versioning.html)
