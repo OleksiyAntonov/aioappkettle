@@ -137,7 +137,7 @@ a rejection. The precise meanings of other reply bytes remain **unknown**.
 | `3A` | Stop | Empty | Observed during heating and active keep-warm |
 | `41` | Wake | Empty | Observed |
 | `42` | Standby | Empty | Observed |
-| `4A` | Start keep-warm | One byte: duration in minutes | Reported; local verification pending |
+| `4A` | Start keep-warm | One byte: duration in minutes | Acknowledged and observed locally |
 
 For `39`, the profile accepts a target of 40–100 °C and a keep-warm duration
 of 0–30 minutes, where zero requests no keep-warm after heating. It checks
@@ -148,8 +148,11 @@ meaning is not verified by this project.
 For standalone `4A`, the profile accepts 1–30 minutes, sends no automatic
 wake, and uses no fallback command. A third-party report describes `4A`
 working on one kettle after a boil, with water at least 60 °C, and being
-refused in standby. These conditions and behavior have not been independently
-verified on the owner's kettle. In particular, the profile does not infer a
+refused in standby. Those conditions have not been independently verified on
+the owner's kettle. A three-minute 4A was acknowledged and the countdown
+observed locally. In one ready-state observation at 65 °C, the target changed
+from 80 to 65 °C; this does not establish a general target-selection rule.
+In particular, the profile does not infer a
 successful state change from a sent request or a timeout.
 
 The old `3B` and `3C` mappings appear in third-party material, but did not
@@ -190,7 +193,10 @@ State codes are `0` off base, `1` needs re-seat, `2` standby, `3` ready,
 `4` heating and `5` keep-warm. Other codes are exposed as unknown, with the
 raw code preserved. State `1` reflects an observation on the owner's kettle,
 not a confirmed manufacturer definition. The library rounds seconds remaining
-up to whole minutes and hides temperature and water level when off base.
+up to whole minutes and hides temperature and water level when off base. It
+also hides water level in needs re-seat; this new behavior awaits live
+verification. The kettle can report a nonzero duration in ready after a
+keep-warm cycle, so that value is not necessarily active remaining time.
 
 The raw level is not assumed to be millilitres. Optional local calibration
 converts it using user-measured points; calibration does not configure the

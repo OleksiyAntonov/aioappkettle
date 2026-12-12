@@ -128,8 +128,8 @@ def parse_status(content: bytes) -> KettleStatus:
 
     Layout: pad, state, keep-warm seconds (2), temperature, target
     temperature, raw water level (2), pad (2). Off the base, temperature and
-    water level are unknown (SR-006). The water level is not in millilitres
-    (design §3.3).
+    water level are unknown (SR-006). The water level is also unknown while
+    the kettle needs reseating and is not in millilitres (design §3.3).
     """
     if len(content) == _STATUS_LENGTH + 1 and content[0] == ACK_OK:
         content = content[1:]
@@ -142,7 +142,11 @@ def parse_status(content: bytes) -> KettleStatus:
         state=state,
         temperature_c=content[4] if on_base else None,
         target_temperature_c=content[5],
-        water_level_raw=int.from_bytes(content[6:8], "big") if on_base else None,
+        water_level_raw=(
+            int.from_bytes(content[6:8], "big")
+            if on_base and state is not KettleState.NEEDS_RESEAT
+            else None
+        ),
         keep_warm_remaining_min=math.ceil(keep_warm_s / 60),
         state_code=content[1],
     )

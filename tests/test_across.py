@@ -68,6 +68,8 @@ def test_parse_status_needs_reseat() -> None:
     status = parse_status(bytes.fromhex("00010000106401A6"))
     assert status.state is KettleState.NEEDS_RESEAT
     assert status.state_code == 1
+    assert status.temperature_c == 16
+    assert status.water_level_raw is None
 
 
 def test_parse_status_unknown_state_and_short_block() -> None:
