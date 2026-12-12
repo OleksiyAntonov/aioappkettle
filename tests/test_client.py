@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import suppress
+import logging
 from typing import Any
 from unittest.mock import patch
 
@@ -350,19 +351,100 @@ async def test_persistent_silence_times_out(serve: Any) -> None:
     assert isinstance(errors[0], AppKettleTimeoutError)
 
 
-async def test_persistent_command_timeout_is_not_retried(serve: Any) -> None:
-    """SR-004: expire the session, not just its waiter, on ambiguous timeout."""
+async def test_persistent_command_timeout_keeps_session(serve: Any) -> None:
+    """FR-LIB-009, SR-004: a timeout keeps a live session; a resend uses a new one."""
     kettle = FakeKettle({})
-    client = await _client(serve, kettle, client_timeout=0.02)
+    client = await _client(serve, kettle, client_timeout=0.05)
     errors = []
     async with client:
         await client.async_connect(lambda _: None, errors.append)
         with pytest.raises(AppKettleTimeoutError):
             await client.async_stop()
-        assert not client.connected
-        await client.async_connect(lambda _: None, errors.append)
-        assert kettle.requests == [("3A", b"")]
+        assert client.connected
+        assert errors == []
+        kettle.replies["3A"] = ACK
+        await client.async_stop()
+        assert client.connected
+        assert kettle.requests == [("3A", b""), ("3A", b"")]
+        assert len(kettle.keep_connect) == 2
     assert len(errors) == 1
+
+
+async def test_queued_stop_after_unanswered_command_uses_same_session(
+    serve: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """SR-003, SR-004: a stop queued behind an unanswered command is sent at once.
+
+    Observed live: keep-warm stop (3C) went unanswered while heating, its
+    timeout invalidated the session, and the queued stop was never sent.
+    """
+    kettle = FakeKettle({"3A": ACK})
+    client = await _client(serve, kettle, client_timeout=0.2)
+    errors = []
+    caplog.set_level(logging.DEBUG, logger="aioappkettle")
+    async with client:
+        await client.async_connect(lambda _: None, errors.append)
+        unanswered = asyncio.create_task(client.async_keep_warm_stop())
+        await asyncio.wait_for(kettle.request_received.wait(), 1)
+        stop = asyncio.create_task(client.async_stop())
+        await asyncio.sleep(0)
+        with pytest.raises(AppKettleTimeoutError):
+            await unanswered
+        await asyncio.wait_for(stop, 1)
+        assert client.connected
+        assert kettle.requests == [("3C", b""), ("3A", b"")]
+        assert len(kettle.keep_connect) == 1
+    assert errors == []
+    assert "Sending API 3C" in caplog.text
+    assert "Received API 3A" in caplog.text
+
+
+async def test_queued_stop_reconnects_when_session_closed(serve: Any) -> None:
+    """SR-003, SR-004: a queued, unsent stop is sent once after the session closed."""
+    kettle = FakeKettle({"3A": ACK})
+    client = await _client(serve, kettle)
+    errors = []
+    async with client:
+        await client.async_connect(lambda _: None, errors.append)
+        unanswered = asyncio.create_task(client.async_keep_warm_stop())
+        await asyncio.wait_for(kettle.request_received.wait(), 1)
+        stop = asyncio.create_task(client.async_stop())
+        await asyncio.sleep(0)
+        assert kettle.writer is not None
+        kettle.writer.close()
+        with pytest.raises(AppKettleConnectionError):
+            await unanswered
+        await asyncio.wait_for(stop, 1)
+        assert client.connected
+        assert kettle.requests == [("3C", b""), ("3A", b"")]
+        assert len(kettle.keep_connect) == 2
+    assert len(errors) == 1
+
+
+async def test_late_reply_to_unanswered_command_is_discarded(
+    serve: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """FR-LIB-009, SR-004: a late ACK never confirms a later command."""
+    kettle = FakeKettle({})
+    client = await _client(serve, kettle, client_timeout=0.05)
+    caplog.set_level(logging.DEBUG, logger="aioappkettle")
+    async with client:
+        await client.async_connect(lambda _: None, lambda _: None)
+        with pytest.raises(AppKettleTimeoutError):
+            await client.async_keep_warm_stop()
+        assert kettle.writer is not None
+        kettle.writer.write(across_frame("3C", ACK))
+        await kettle.writer.drain()
+        for _ in range(100):
+            if "Discarding late reply to API 3C" in caplog.text:
+                break
+            await asyncio.sleep(0.01)
+        assert "Discarding late reply to API 3C" in caplog.text
+        with pytest.raises(AppKettleTimeoutError):
+            await client.async_keep_warm_stop()
+        assert client.connected
+        assert kettle.requests == [("3C", b""), ("3C", b"")]
+        assert len(kettle.keep_connect) == 1
 
 
 async def test_persistent_nack_preserves_connection(serve: Any) -> None:

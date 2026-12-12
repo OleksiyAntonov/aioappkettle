@@ -219,9 +219,12 @@ separately resolves the current request's future when the API matches.
 Kettle-side push serials are independent of request serials, so replies are
 matched by API, not serial. A status push can satisfy a status read but never
 a command acknowledgement. On EOF, socket or protocol failure, request
-timeout or cancellation, or 45 seconds without valid status, the session is
+cancellation, or 45 seconds without valid status, the session is
 invalidated and `on_disconnect` is called once. Only valid status resets the
-watchdog. Reconnection is the caller's task; the library never replays
+watchdog. A request timeout fails only that request while status still
+arrives: the session remembers the unanswered API code and discards its late
+reply. Because reply serials do not identify the request, the same command is
+never sent again on that session; sending it again opens a new session. Reconnection is the caller's task; the library never replays
 commands. `async_disconnect` and context exit release the reader and socket.
 
 **Identity (FR-LIB-011, SR-013).** Every `_Session` records the IMEI
@@ -236,8 +239,11 @@ reuses a connected persistent session.
 (SR-008), reads the status in the same session, refuses off the base, wakes
 the kettle (API 41) unless it is heating or keeping warm and then sends
 API 39. A NACK raises `AppKettleCommandRejectedError` without discarding a
-healthy session; a timeout or cancellation closes it before another request
-can use a late acknowledgement. Stop has no state precondition (SR-003).
+healthy session. A timeout keeps a session that still receives status, so a
+stop queued behind an unanswered command is sent at once; cancellation closes
+the session. A command queued while the session closes is sent once on a new
+session, never after it was sent (SR-004). Stop has no state precondition
+(SR-003).
 
 **Addresses (FR-LIB-010).** `asyncio.open_connection` resolves a DNS name on
 every connection and the unicast probe resolves it (IPv4 only) before
@@ -308,6 +314,11 @@ The owner ran these checks on one kettle (firmware 0.4.9) on 2026-12-11,
 through the system repository's capture scripts and a development build of
 the consuming application. The criterion for `Verified` is defined in the
 [requirements overview](requirements/index.md#requirement-attributes).
+Boil from standby (wake 41) was confirmed on 2026-12-12 with the same
+development build. In that test, keep-warm stop (3C) during heating went
+unanswered, its timeout invalidated the session, and a stop queued behind it
+was never sent. The library now keeps a session that still receives status
+after a request timeout and sends the queued command on it (FR-LIB-009).
 
 | Requirement | Confirmed on the kettle | Verified by tests only | Pending live check |
 | --- | --- | --- | --- |
@@ -315,11 +326,11 @@ the consuming application. The criterion for `Verified` is defined in the
 | FR-LIB-002 | `KeepConnect`, first frame without a request, `app_cmd` 62 requests answered with the same API, reply checksum, persistent session reuse | Serial number wrap-around, timeouts and error mapping | — |
 | FR-LIB-003 | Broadcast probe and replies (kettle pick list during setup) | — | — |
 | FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base | Unknown state codes, short status block | Keep-warm remaining time (keep-warm not yet observed) |
-| FR-LIB-005 | Boil, stop and standby acknowledged; boil refused off base | Negative acknowledgement | Keep-warm start (3B) and stop (3C); boil from standby (wake 41) |
+| FR-LIB-005 | Boil, stop and standby acknowledged; boil refused off base; boil from standby (wake 41) | Negative acknowledgement, stop queued behind an unanswered command on a live or closed session | Keep-warm start (3B) and stop (3C); stop queued behind an unanswered command |
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
 | FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |
-| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection | Malformed status, 45 s watchdog, no command replay, release on exit | — |
+| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection | Malformed status, 45 s watchdog, no command replay, release on exit, request timeout keeps a live session, late reply discarded | Stop sent at once after an unanswered command |
 | FR-LIB-010 | Setup by DNS name; wrong DNS name and IP address rejected on reconfiguration | IPv6, URLs and invalid IPv4 rejected; resolution at every connection | — |
 | FR-LIB-011 | Real IMEI in the kettle's TCP frames (shown as serial number) | Missing or foreign IMEI, later frame with another IMEI | — |
 | NFR-PERF-002 | — | 10 s request timeout, 45 s reader expiry | — |
@@ -331,7 +342,7 @@ them; only those affecting the library are listed here.
 
 | ID | Topic | Blocks |
 | --- | --- | --- |
-| OP-1 | Across layer implemented from the reference. Observed 2026-12-11: unsolicited frame after `KeepConnect`, status block, reply checksum and acknowledgements of 39, 3A and 42. Still to be observed: keep-warm (3B, 3C, remaining time) and wake (41) from standby | FR-LIB-004, FR-LIB-005 |
+| OP-1 | Across layer implemented from the reference. Observed 2026-12-11: unsolicited frame after `KeepConnect`, status block, reply checksum and acknowledgements of 39, 3A and 42. Wake (41) from standby observed on the owner's live test. Keep-warm stop (3C) sent while heating with keep-warm armed was not answered within 10 s; whether the kettle answers 3C in that state is unknown. Still to be observed: keep-warm (3B, 3C, remaining time) | FR-LIB-004, FR-LIB-005 |
 | OP-2 | Meaning of `deviceStatus` and the unknown reply fields; the library decodes only the observed base flag and raw level | — |
 | OP-3 | Case of the hexadecimal frame length (lowercase assumed) | FR-LIB-001 |
 | OP-8 | Persistent session confirmed 2026-12-11 (push, connection loss and reconnection); longer session lifetime, keep-warm push and contention with another controller are still unknown | — |
