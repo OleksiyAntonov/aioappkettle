@@ -16,7 +16,7 @@
       "id": "FR-LIB-002",
       "document": "functional.md",
       "requirement": "The library shall send `KeepConnect`, wait for the first decodable Across frame, then send each request as `app_cmd` 62 with a serial number (1–255, wrapping) and wait for the reply with the same API code. Explicitly connected clients reuse the persistent session (FR-LIB-009); standalone calls release one TCP connection per exchange. Handshakes and request sequences shall have configurable timeouts and failures shall map to the library exception hierarchy.",
-      "status": "Implemented (persistent session live verification pending)",
+      "status": "Verified",
       "sources": [
         "STK-001",
         "STK-003"
@@ -27,7 +27,7 @@
       "id": "FR-LIB-003",
       "document": "functional.md",
       "requirement": "The library shall send a UDP discovery probe `Probe#YYYY-MM-DD-HH-MM-SS-1` to port 15103 and return raw replies with their source address.",
-      "status": "Implemented",
+      "status": "Verified",
       "sources": [
         "STK-003"
       ],
@@ -37,7 +37,7 @@
       "id": "FR-LIB-004",
       "document": "functional.md",
       "requirement": "The library shall read the kettle status with Across API 36 and decode state (off base, needs re-seat (code 1), standby, ready, heating, keep warm, otherwise unknown) together with the raw state code, temperature, target temperature, the uncalibrated water level and keep-warm remaining (seconds rounded up to minutes); temperature and level shall be `None` off the base.",
-      "status": "Implemented (live verification pending)",
+      "status": "Implemented (live verification pending: keep-warm remaining time)",
       "sources": [
         "STK-001"
       ],
@@ -47,7 +47,7 @@
       "id": "FR-LIB-005",
       "document": "functional.md",
       "requirement": "The library shall provide boil (target 40–100 °C, keep warm 0–30 min), stop (3A), keep-warm start (3B) and stop (3C) and standby (42) commands. Boil shall read the status in the same session, refuse when the kettle is off its base, wake it (41) unless it is heating or keeping warm and then send 39 with the target and keep-warm time. A negative acknowledgement shall raise `AppKettleCommandRejectedError`.",
-      "status": "Implemented (live verification pending)",
+      "status": "Implemented (live verification pending: keep-warm start and stop, boil from standby)",
       "sources": [
         "STK-002"
       ],
@@ -57,7 +57,7 @@
       "id": "FR-LIB-006",
       "document": "functional.md",
       "requirement": "The library shall parse discovery replies into IMEI, firmware version, Wi-Fi network name and the raw JSON details (including the status blob), reject malformed replies with `AppKettleProtocolError`, report missing fields as `None`, decode from a 20-hex-digit `deviceStatus` whether the kettle is on its base (byte 1 non-zero) and, only when on its base, the uncalibrated water level (bytes 6–7, big-endian), report undecodable values as `None`, and read them from one configured kettle with a unicast probe that listens on UDP 15103 for the broadcast reply and accepts only replies from that host and IMEI.",
-      "status": "Implemented (layout observed; `deviceStatus` partly decoded, OP-2)",
+      "status": "Verified",
       "sources": [
         "STK-003"
       ],
@@ -78,7 +78,7 @@
       "id": "FR-LIB-008",
       "document": "functional.md",
       "requirement": "The library shall convert a raw water level into millilitres from at least two calibration points that strictly increase in raw level and volume: clamp below the first point, interpolate linearly between points, extrapolate along the last segment, round to whole millilitres, and store and load the points as `[[raw, ml], …]`, rejecting malformed data with `ValueError`.",
-      "status": "Implemented",
+      "status": "Verified",
       "sources": [
         "STK-001"
       ],
@@ -88,7 +88,7 @@
       "id": "FR-LIB-009",
       "document": "functional.md",
       "requirement": "The library shall offer explicit connect/disconnect and a connectivity property, dispatch valid pushed API 36 status from a single reader, and deliver command replies by API independently of status callbacks. EOF, socket errors, malformed status, request timeout/cancellation or 45 s without valid status shall invalidate the session and notify its owner once. Reconnection shall not replay commands or reuse ambiguous late acknowledgements. Context exit/disconnect shall release the reader and socket.",
-      "status": "Implemented",
+      "status": "Verified",
       "sources": [
         "STK-001",
         "STK-003",
@@ -100,7 +100,7 @@
       "id": "FR-LIB-010",
       "document": "functional.md",
       "requirement": "The library shall accept an IPv4 address or an RFC 1123 DNS host name as the kettle address, normalise it (trim, lower case, no trailing dot) and reject anything else (including IPv6, URLs and invalid IPv4) with `ValueError`. Host names shall be resolved on every TCP connection and before every unicast probe (IPv4 only), so a DNS change applies at the next reconnect; probe replies shall be matched against the resolved addresses. The client shall expose the IP address of its current persistent session.",
-      "status": "Implemented",
+      "status": "Verified",
       "sources": [
         "STK-003",
         "STK-005"
@@ -111,7 +111,7 @@
       "id": "FR-LIB-011",
       "document": "functional.md",
       "requirement": "Every TCP session shall record the IMEI reported in the kettle's frames (`imei` field). Sessions that control or read the configured kettle shall fail with `AppKettleIdentityError` and send no Across request when the first frame after `KeepConnect` reports no IMEI or another IMEI, and shall end when a later frame reports another IMEI. `async_read_imei` shall return the reported IMEI after sending only `KeepConnect`, reuse a connected persistent session instead of opening a second socket, and raise `AppKettleIdentityError` when none is reported.",
-      "status": "Implemented (live verification pending)",
+      "status": "Verified",
       "sources": [
         "STK-004",
         "STK-005"

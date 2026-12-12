@@ -21,7 +21,8 @@ cloud account and uses only the Python standard library.
 Used by: [`ha-appkettle`](https://github.com/OleksiyAntonov/ha-appkettle).
 
 > [!WARNING]
-> Never boil an empty kettle and stay nearby while it heats.
+> Only switch the kettle on when it contains water, and stay close by
+> while it is heating.
 
 ## Features
 

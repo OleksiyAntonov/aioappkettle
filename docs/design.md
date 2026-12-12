@@ -67,7 +67,7 @@ Projects without a license or under GPL were not used as code sources.
 `{"app_cmd": "62", "imei": "<IMEI>", "SubDev": "", "data2": "<Across hex>"}`.
 The length is the JSON byte length (maximum 255).
 
-### 3.2 Across layer (implemented from the reference, live verification pending)
+### 3.2 Across layer (implemented from the reference, observed on the owner's kettle)
 
 `AA | length (2 bytes) | prefix 0000 | message ID (6 bytes, zero) | serial |
 API | retain 0000 | content | checksum`, written as uppercase hex in
@@ -201,8 +201,10 @@ Updates were commonly about 1 s apart while readings changed and about
 guaranteed cadence or maximum session lifetime. Keep-warm was not observed.
 The owner selected a persistent connection. The library implements it with
 a 45 s valid-status watchdog (§4), leaving margin above the observed idle
-interval. Live testing and behaviour with another controller remain
-pending.
+interval. The persistent session was confirmed through the consuming
+application (see the [live verification record](#live-verification-record));
+longer session lifetime and behaviour with another controller remain
+unknown (OP-8).
 
 ## 4. Sessions and identity
 
@@ -300,6 +302,28 @@ increase in both values (FR-LIB-008).
 
 Coverage threshold: 95 %.
 
+### Live verification record
+
+The owner ran these checks on one kettle (firmware 0.4.9) on 2026-12-11,
+through the system repository's capture scripts and a development build of
+the consuming application. The criterion for `Verified` is defined in the
+[requirements overview](requirements/index.md#requirement-attributes).
+
+| Requirement | Confirmed on the kettle | Verified by tests only | Pending live check |
+| --- | --- | --- | --- |
+| FR-LIB-001 | Wire frames in both directions | Malformed frames | — |
+| FR-LIB-002 | `KeepConnect`, first frame without a request, `app_cmd` 62 requests answered with the same API, reply checksum, persistent session reuse | Serial number wrap-around, timeouts and error mapping | — |
+| FR-LIB-003 | Broadcast probe and replies (kettle pick list during setup) | — | — |
+| FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base | Unknown state codes, short status block | Keep-warm remaining time (keep-warm not yet observed) |
+| FR-LIB-005 | Boil, stop and standby acknowledged; boil refused off base | Negative acknowledgement | Keep-warm start (3B) and stop (3C); boil from standby (wake 41) |
+| FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
+| FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
+| FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |
+| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection | Malformed status, 45 s watchdog, no command replay, release on exit | — |
+| FR-LIB-010 | Setup by DNS name; wrong DNS name and IP address rejected on reconfiguration | IPv6, URLs and invalid IPv4 rejected; resolution at every connection | — |
+| FR-LIB-011 | Real IMEI in the kettle's TCP frames (shown as serial number) | Missing or foreign IMEI, later frame with another IMEI | — |
+| NFR-PERF-002 | — | 10 s request timeout, 45 s reader expiry | — |
+
 ## Open points
 
 Open points keep the IDs of the system design, which tracks all of
@@ -307,8 +331,8 @@ them; only those affecting the library are listed here.
 
 | ID | Topic | Blocks |
 | --- | --- | --- |
-| OP-1 | Across layer implemented from the reference; to be verified on the owner's kettle: unsolicited frame after `KeepConnect`, status block, acknowledgements, reply checksum | FR-LIB-002, FR-LIB-004, FR-LIB-005 |
-| OP-2 | Meaning of `deviceStatus` and the unknown reply fields | FR-LIB-006 |
+| OP-1 | Across layer implemented from the reference. Observed 2026-12-11: unsolicited frame after `KeepConnect`, status block, reply checksum and acknowledgements of 39, 3A and 42. Still to be observed: keep-warm (3B, 3C, remaining time) and wake (41) from standby | FR-LIB-004, FR-LIB-005 |
+| OP-2 | Meaning of `deviceStatus` and the unknown reply fields; the library decodes only the observed base flag and raw level | — |
 | OP-3 | Case of the hexadecimal frame length (lowercase assumed) | FR-LIB-001 |
-| OP-8 | Persistent session: longer session lifetime, keep-warm push and contention with another controller still pending | FR-LIB-009 |
+| OP-8 | Persistent session confirmed 2026-12-11 (push, connection loss and reconnection); longer session lifetime, keep-warm push and contention with another controller are still unknown | — |
 | OP-9 | Resolved 2026-12-11: state code 1 after switching the base on, until the kettle is lifted and set back, is `needs_reseat`; temperature and level readings in this state are not verified and are decoded as on the base | FR-LIB-004 |

@@ -19,3 +19,12 @@
     width: auto;
   }
 }
+
+/* Requirement IDs (docs/_ext/reqlinks.py) never wrap; linked rows are highlighted. */
+.req-id {
+  white-space: nowrap;
+}
+
+tr:target {
+  background-color: var(--color-highlighted-background);
+}

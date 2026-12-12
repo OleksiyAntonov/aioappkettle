@@ -4,7 +4,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import sys
+
 from aioappkettle import __version__
+
+sys.path.insert(0, str(Path(__file__).parent / "_ext"))
 
 project = "aioappkettle"
 author = "Oleksiy Antonov"
@@ -17,7 +22,16 @@ extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.viewcode",
     "sphinxcontrib.mermaid",
+    "reqlinks",
 ]
+
+# System-owned stakeholder needs and safety requirements are defined in the
+# ha-appkettle documentation.
+_SYSTEM_DOCS = "https://oleksiyantonov.github.io/ha-appkettle/requirements"
+reqlinks_external = {
+    "STK-": f"{_SYSTEM_DOCS}/stakeholder.html",
+    "SR-": f"{_SYSTEM_DOCS}/safety.html",
+}
 
 source_suffix = {".md": "markdown"}
 root_doc = "index"

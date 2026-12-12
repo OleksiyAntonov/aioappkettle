@@ -71,6 +71,15 @@ between repositories.
 | Verification | T = test, I = inspection, A = analysis, D = demonstration |
 | Status | Draft, Implemented, Verified, Open (blocked by an open point), Rejected, Obsolete |
 
+A requirement is **Verified** when its listed tests pass and every part
+that can be exercised safely on the owner's kettle has been confirmed there.
+Parts that cannot be triggered safely or on purpose (for example a negative
+acknowledgement, a foreign IMEI or serial number wrap-around) are verified
+by tests only and named as such. The evidence is recorded in the
+[live verification record](../design.md#live-verification-record). Until
+then the status stays `Implemented`, with the missing live checks in
+brackets. Every requirement is Verified before a public release.
+
 ## Definitions
 
 | Term | Meaning |
