@@ -12,9 +12,3 @@ The format follows
 [versioning strategy](docs/versioning.md).
 
 ## [Unreleased]
-
-### Fixed
-
-- The documentation uses the available width on desktop without changing
-  the mobile layout. The navigation sidebar stays at the left edge without
-  an expanding empty gutter.

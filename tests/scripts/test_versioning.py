@@ -123,3 +123,21 @@ def test_main_commands(
     assert "empty" in capsys.readouterr().err
     (repo / versioning.CHANGELOG).unlink()
     assert versioning.main(["check"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("tag", "tags", "problem"),
+    [
+        ("v1.2.0", ["v1.2.0", "v1.10.0"], "not the latest"),
+        ("v1.1.0", ["v1.1.0"], "does not match"),
+        ("v1.2.0", ["v1.1.0"], "does not exist"),
+        ("v1.2.0", ["v1.2.0", "v1.3.0-rc1"], "not vMAJOR.MINOR.PATCH"),
+    ],
+)
+def test_release_tag_rejects(tag: str, tags: list[str], problem: str) -> None:
+    (message,) = versioning.check_release_tag(tag, tags, "1.2.0")
+    assert problem in message
+
+
+def test_release_tag_accepts_latest_numerically() -> None:
+    assert versioning.check_release_tag("v1.10.0", ["v1.9.0", "v1.10.0", "docs"], "1.10.0") == []

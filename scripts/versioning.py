@@ -5,6 +5,8 @@
 The library has a Semantic Version ``MAJOR.MINOR.PATCH`` in
 ``src/aioappkettle/__init__.py``. A bump turns the *Unreleased* changelog
 section into a dated version section. Nothing is committed or tagged.
+``release-tag`` checks that a tag may be published; it reads the existing
+tags (``git tag --list``) from standard input.
 """
 
 from __future__ import annotations
@@ -135,6 +137,25 @@ def bump(part: str, root: Path = ROOT, date: dt.date | None = None) -> str:
     return new
 
 
+def check_release_tag(tag: str, tags: list[str], version: str) -> list[str]:
+    """Return reasons why ``tag`` is not the publishable latest release tag."""
+    if tag != f"v{version}":
+        return [f"tag {tag!r} does not match version v{version}"]
+    if tag not in tags:
+        return [f"tag {tag!r} does not exist"]
+    releases: list[tuple[int, int, int]] = []
+    for name in tags:
+        try:
+            releases.append(parse(name.removeprefix("v")))
+        except VersionError:
+            if name.startswith("v"):
+                return [f"tag {name!r} is not vMAJOR.MINOR.PATCH"]
+    latest = max(releases)
+    if parse(version) != latest:
+        return [f"tag {tag!r} is not the latest release tag v{'.'.join(map(str, latest))}"]
+    return []
+
+
 def main(argv: list[str] | None = None) -> int:
     """Command-line entry point."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -143,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check", help="fail on an invalid version or changelog")
     bump_parser = sub.add_parser("bump", help="increment the version")
     bump_parser.add_argument("part", choices=PARTS)
+    tag_parser = sub.add_parser("release-tag", help="fail unless TAG is the latest release tag")
+    tag_parser.add_argument("tag")
     args = parser.parse_args(argv)
 
     try:
@@ -153,6 +176,11 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stderr.write("Versioning problems:\n  " + "\n  ".join(problems) + "\n")
                 return 1
             sys.stdout.write("Version consistent.\n")
+        elif args.command == "release-tag":
+            if problems := check_release_tag(args.tag, sys.stdin.read().split(), read_version()):
+                sys.stderr.write("Not publishable:\n  " + "\n  ".join(problems) + "\n")
+                return 1
+            sys.stdout.write(f"{args.tag} is the latest release tag.\n")
         else:
             new = bump(args.part)
             sys.stdout.write(f"aioappkettle {new}; nothing committed or tagged.\n")

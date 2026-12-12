@@ -94,4 +94,7 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
     which refuse an empty Unreleased section and never commit or tag.
     `make version-check` fails when the version is invalid or the newest
     released changelog section differs from it. A release tag `vX.Y.Z` must
-    equal `__version__`; only the user creates tags.
+    equal `__version__`; only the user creates tags. Tags do not publish:
+    the PyPI and TestPyPI workflows start manually and run only from the
+    highest `vX.Y.Z` tag, which must be on `main` and equal `__version__`
+    (`scripts/versioning.py release-tag`).

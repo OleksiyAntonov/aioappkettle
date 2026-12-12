@@ -3,8 +3,7 @@
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,15 +13,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.14"
-      - name: Check tag matches the library version
-        run: |
-          tag="${GITHUB_REF_NAME#v}"
-          library=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/aioappkettle/__init__.py)
-          test "$tag" = "$library"
       - run: uv sync --locked
+      - name: Check the latest release tag on main
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::Run this workflow from a release tag, not $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main"
+            exit 1
+          fi
+          git tag --list | uv run python scripts/versioning.py release-tag "$GITHUB_REF_NAME"
       - run: uv run python scripts/traceability.py --check
       - run: uv run python scripts/versioning.py check
       - run: uv run pytest
@@ -36,7 +43,9 @@ jobs:
   pypi:
     needs: build
     runs-on: ubuntu-latest
-    environment: pypi
+    environment:
+      name: pypi
+      url: https://pypi.org/p/aioappkettle
     permissions:
       id-token: write
     steps:

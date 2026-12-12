@@ -29,6 +29,7 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/OleksiyAntonov/aioappkettle"
+Documentation = "https://oleksiyantonov.github.io/aioappkettle/"
 Issues = "https://github.com/OleksiyAntonov/aioappkettle/issues"
 Changelog = "https://github.com/OleksiyAntonov/aioappkettle/blob/main/CHANGELOG.md"
 

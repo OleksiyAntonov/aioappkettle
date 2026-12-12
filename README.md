@@ -9,8 +9,10 @@ SPDX-License-Identifier: Apache-2.0
 
 > [!IMPORTANT]
 > This project is not made by, endorsed by or connected to iFavine, the
-> former maker of AppKettle. See [NOTICE](NOTICE). You use it at your own
-> risk; it is provided "AS IS" under the [Apache License 2.0](LICENSE).
+> former maker of AppKettle. See
+> [NOTICE](https://github.com/OleksiyAntonov/aioappkettle/blob/main/NOTICE).
+> You use it at your own risk; it is provided "AS IS" under the
+> [Apache License 2.0](https://github.com/OleksiyAntonov/aioappkettle/blob/main/LICENSE).
 
 Asynchronous, local-only Python client for the AppKettle Wi-Fi kettle. It
 talks to the kettle over the local network (TCP 6002, UDP 15103) without a
@@ -33,7 +35,7 @@ Used by: [`ha-appkettle`](https://github.com/OleksiyAntonov/ha-appkettle).
 - `VolumeCalibration` converts the raw water level into millilitres from
   user-measured points.
 - Wi-Fi, configuration and firmware requests are not implemented
-  ([unsupported commands](docs/unsupported-commands.md)).
+  ([unsupported commands](https://oleksiyantonov.github.io/aioappkettle/unsupported-commands.html)).
 
 ## Installation
 
@@ -77,13 +79,16 @@ troubleshooting; remove your IMEI and addresses before sharing logs.
 
 ## Documentation
 
-- [API reference](docs/api.md)
-- [Protocol and design](docs/design.md)
-- [Requirements](docs/requirements/index.md) and
-  [traceability](docs/requirements/traceability.md)
-- [Versioning](docs/versioning.md) and [changelog](CHANGELOG.md)
-- [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
+- [API reference](https://oleksiyantonov.github.io/aioappkettle/api.html)
+- [Protocol and design](https://oleksiyantonov.github.io/aioappkettle/design.html)
+- [Requirements](https://oleksiyantonov.github.io/aioappkettle/requirements/index.html) and
+  [traceability](https://oleksiyantonov.github.io/aioappkettle/requirements/traceability.html)
+- [Versioning](https://oleksiyantonov.github.io/aioappkettle/versioning.html)
+  and [changelog](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CHANGELOG.md)
+- [Contributing](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CONTRIBUTING.md) and
+  [security policy](https://github.com/OleksiyAntonov/aioappkettle/blob/main/SECURITY.md)
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache License 2.0, see [LICENSE](https://github.com/OleksiyAntonov/aioappkettle/blob/main/LICENSE)
+and [NOTICE](https://github.com/OleksiyAntonov/aioappkettle/blob/main/NOTICE).
