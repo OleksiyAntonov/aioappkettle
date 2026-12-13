@@ -167,8 +167,9 @@ for sources and observed behavior. No code was copied from these projects.
 - [Versioning](https://oleksiyantonov.github.io/aioappkettle/versioning.html)
   and [changelog](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CHANGELOG.md)
 - [Contributing](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CONTRIBUTING.md),
-  [code of conduct](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CODE_OF_CONDUCT.md)
-  and [security policy](https://github.com/OleksiyAntonov/aioappkettle/blob/main/SECURITY.md)
+  [code of conduct](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CODE_OF_CONDUCT.md),
+  [security policy](https://github.com/OleksiyAntonov/aioappkettle/blob/main/SECURITY.md)
+  and [accessibility](https://github.com/OleksiyAntonov/aioappkettle/blob/main/ACCESSIBILITY.md)
 
 ## License
 

@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+# SPDX-License-Identifier: Apache-2.0
+name: Accessibility barrier
+description: Report something that is hard or impossible to use with your abilities or assistive technology.
+labels: [accessibility]
+body:
+  - type: textarea
+    id: barrier
+    attributes:
+      label: Barrier
+      description: What did you try to do, and what happened?
+    validations:
+      required: true
+  - type: input
+    id: location
+    attributes:
+      label: Where
+      description: Documentation page, README section or API element.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Assistive technology and browser, and versions.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour

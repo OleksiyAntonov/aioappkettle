@@ -6,7 +6,8 @@ SPDX-License-Identifier: Apache-2.0
 # Contributing
 
 Participation in this project is governed by the
-[Code of Conduct](CODE_OF_CONDUCT.md).
+[Code of Conduct](CODE_OF_CONDUCT.md). Accessibility barriers are bugs; see
+[ACCESSIBILITY.md](ACCESSIBILITY.md) for how to report them.
 
 ## Setup
 

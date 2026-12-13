@@ -24,7 +24,7 @@
 @media (min-width: 82.01em) {
   .toc-drawer {
     flex-shrink: 0;
-    min-width: 70px;
+    min-width: 90px;
   }
 }
 
