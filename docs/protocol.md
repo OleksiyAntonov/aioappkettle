@@ -230,6 +230,14 @@ comparison prevents accidental cross-device control but does not authenticate
 the device or client. Restrict network access and operate the appliance only
 with water and under supervision.
 
+Isolate the kettle from other clients and block its internet access. The
+library does not enforce firewall rules or control the kettle's own traffic.
+[AppKettle Revival](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md#12-the-vendor-cloud)
+reports an attempt to contact `query.jingxuncloud.com`; this project has not
+independently verified that traffic or the service's current state. Do not
+rely on blocking a single name or previously observed address. See
+[network isolation guidance](https://github.com/OleksiyAntonov/aioappkettle#network-isolation).
+
 Do not automatically retry a timed-out heating command: execution is
 uncertain. Inspect subsequent status and physical indicators instead. A
 negative acknowledgement is reported rather than silently treated as success.

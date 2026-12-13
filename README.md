@@ -81,6 +81,25 @@ Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain. Enable the `aioappkettle` logger at debug level for
 troubleshooting; remove your IMEI and addresses before sharing logs.
 
+## Network isolation
+
+The kettle's local protocol has no authentication or encryption. Place it in
+an isolated network, block its internet access over IPv4 and IPv6 as
+applicable, and prevent other clients from reaching it. Allow the controlling
+host to initiate TCP connections to port 6002, with return traffic, and keep
+necessary local services such as DHCP available. When discovery is needed,
+allow UDP 15103 broadcasts within the kettle's segment; routed discovery
+requires a relay or a client in that segment. Do not expose port 6002 to the
+internet. Check the firewall policy and logs, and recheck after network changes.
+
+[AppKettle Revival](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md#12-the-vendor-cloud)
+reports an attempt by its kettle to contact `query.jingxuncloud.com`; we have
+not independently verified that traffic or the service's current state.
+Blocking one hostname or a previously observed address is not a substitute
+for blocking internet access. This library uses the configured endpoint but
+does not validate that it is local, verify isolation, or control the kettle's
+own traffic.
+
 ## Protocol references
 
 The library's protocol implementation used public documentation from

@@ -61,6 +61,14 @@ copied here.
   The manifest ships in the package; the system repository reads it to show
   library requirements and their stakeholder coverage in its own matrix.
 
+| Responsibility | Library allocation | System or integration allocation |
+| --- | --- | --- |
+| Frames, discovery, status and identity | FR-LIB-001..004, FR-LIB-006, FR-LIB-010..011; [protocol profile](../protocol.md) | HA setup, display and identity errors |
+| Commands, validation and allowed APIs | FR-LIB-005, FR-LIB-012; [safety constraints](safety-constraints.md) | User actions, HA availability, confirmations and errors |
+| Sessions and timeouts | FR-LIB-002, FR-LIB-007, FR-LIB-009, NFR-PERF-002 | HA lifecycle and reconnect scheduling |
+| Calibration | FR-LIB-008 conversion and serialization | HA wizard, measurements and stored options |
+| Network security | FR-LIB-013 and library security guidance | System isolation policy, HA acknowledgement and deployment guidance |
+
 IDs are never renumbered or reused, including when a requirement moves
 between repositories.
 

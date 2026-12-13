@@ -24,8 +24,10 @@ published in a new release with a CHANGELOG entry.
 ## Scope notes
 
 The AppKettle local protocol has no authentication or encryption. Anyone on
-the same network can control the kettle; keep it on a trusted or isolated
-network segment. This library cannot add security to the device itself.
+the same network can control the kettle; isolate it from other clients and
+block its internet access. See [Network isolation](README.md#network-isolation).
+This library cannot configure or verify firewall rules, control the kettle's
+own traffic, or add security to the device itself.
 It only sends the read and control requests listed in the
-[protocol design](docs/design.md) and never Wi-Fi, configuration or firmware
+[protocol profile](docs/protocol.md) and never Wi-Fi, configuration or firmware
 requests.

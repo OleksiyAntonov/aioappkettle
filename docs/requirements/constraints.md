@@ -17,7 +17,8 @@ SPDX-License-Identifier: Apache-2.0
   manufacturer, which no longer exists.
 - The library supports only kettles that have already joined a Wi-Fi
   network. Wi-Fi pairing (provisioning) of a new or reset kettle is not
-  implemented; it is done once with the original app before installation.
+  implemented; see the independent
+  [AppKettle Revival pairing guide](https://github.com/narthexfire/appkettle-revival/blob/main/docs/re-pairing.md).
 - The kettle accepts one TCP client at a time; the original app, Home
   Assistant and any other client cannot be connected simultaneously.
 - The local protocol has no authentication or encryption (see the

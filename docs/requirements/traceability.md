@@ -23,19 +23,20 @@ system repository ([ownership](index.md#ownership)).
 
 | Document | Requirements | Verified | Implemented | Open | Other |
 | --- | --- | --- | --- | --- | --- |
-| [Functional](functional.md) | 11 | 11 | 0 | 0 | 0 |
+| [Functional](functional.md) | 13 | 11 | 2 | 0 | 0 |
 | [Non-functional](non-functional.md) | 1 | 1 | 0 | 0 | 0 |
-| **Total** | **12** | **12** | **0** | **0** | **0** |
+| **Total** | **14** | **12** | **2** | **0** | **0** |
 
 ## Stakeholder needs cited
 
 | Need | Refined by |
 | --- | --- |
-| STK-001 | FR-LIB-001, FR-LIB-002, FR-LIB-004, FR-LIB-007, FR-LIB-008, FR-LIB-009 |
+| STK-001 | FR-LIB-001, FR-LIB-002, FR-LIB-004, FR-LIB-007, FR-LIB-008, FR-LIB-009, NFR-PERF-002 |
 | STK-002 | FR-LIB-005 |
-| STK-003 | FR-LIB-002, FR-LIB-003, FR-LIB-006, FR-LIB-009, FR-LIB-010 |
-| STK-004 | FR-LIB-007, FR-LIB-009, FR-LIB-011 |
+| STK-003 | FR-LIB-002, FR-LIB-003, FR-LIB-006, FR-LIB-009, FR-LIB-010, FR-LIB-013, NFR-PERF-002 |
+| STK-004 | FR-LIB-005, FR-LIB-007, FR-LIB-009, FR-LIB-011, FR-LIB-012 |
 | STK-005 | FR-LIB-010, FR-LIB-011 |
+| STK-007 | FR-LIB-013 |
 
 ## Requirements to design and verification
 
@@ -45,11 +46,13 @@ system repository ([ownership](index.md#ownership)).
 | FR-LIB-002 | [Functional](functional.md) | STK-001, STK-003 | Library | Verified | `aioappkettle/across.py`, `AppKettleClient._async_session`, `_Session` | `tests/test_across.py`, `tests/test_client.py::test_without_ready_frame_times_out`, `tests/test_client.py::test_serial_wraps` |
 | FR-LIB-003 | [Functional](functional.md) | STK-003 | Library | Verified | `aioappkettle/discovery.py` | `tests/test_discovery.py` |
 | FR-LIB-004 | [Functional](functional.md) | STK-001 | Library | Verified | `AppKettleClient.async_get_status`, `parse_status` | `tests/test_client.py::test_get_status`, `tests/test_across.py::test_parse_status_heating`, `tests/test_across.py::test_parse_status_off_base_hides_readings`, `tests/test_across.py::test_parse_status_needs_reseat`, `tests/test_across.py::test_parse_status_unknown_state_and_short_block` |
-| FR-LIB-005 | [Functional](functional.md) | STK-002 | Library | Verified | `async_boil`, `async_stop`, `async_keep_warm_start`, `async_standby` | `tests/test_client.py::test_boil_from_standby_wakes_first`, `tests/test_client.py::test_boil_while_heating_skips_wake`, `tests/test_client.py::test_boil_off_base_is_refused`, `tests/test_client.py::test_nack_stops_the_sequence`, `tests/test_client.py::test_simple_commands`, `tests/test_client.py::test_keep_warm_start_sends_duration_only`, `tests/test_client.py::test_keep_warm_ranges_are_checked_before_connecting`, `tests/test_client.py::test_keep_warm_nack_has_no_wake_or_fallback`, `tests/test_client.py::test_queued_stop_after_unanswered_command_uses_same_session`, `tests/test_client.py::test_queued_stop_reconnects_when_session_closed`, `tests/test_client.py::test_late_reply_to_unanswered_command_is_discarded` |
+| FR-LIB-005 | [Functional](functional.md) | STK-002, STK-004 | Library | Verified | `async_boil`, `async_stop`, `async_keep_warm_start`, `async_standby` | `tests/test_client.py::test_boil_from_standby_wakes_first`, `tests/test_client.py::test_boil_while_heating_skips_wake`, `tests/test_client.py::test_boil_off_base_is_refused`, `tests/test_client.py::test_nack_stops_the_sequence`, `tests/test_client.py::test_simple_commands`, `tests/test_client.py::test_keep_warm_start_sends_duration_only`, `tests/test_client.py::test_keep_warm_ranges_are_checked_before_connecting`, `tests/test_client.py::test_keep_warm_nack_has_no_wake_or_fallback`, `tests/test_client.py::test_queued_stop_after_unanswered_command_uses_same_session`, `tests/test_client.py::test_queued_stop_reconnects_when_session_closed`, `tests/test_client.py::test_late_reply_to_unanswered_command_is_discarded` |
 | FR-LIB-006 | [Functional](functional.md) | STK-003 | Library | Verified | `parse_discovery_reply`, `_decode_device_status`, `async_probe_host`, `AppKettleClient.async_get_info` | `tests/test_discovery.py::test_parse_reply_reference_layout`, `tests/test_discovery.py::test_parse_reply_device_status`, `tests/test_client.py::test_get_info_rejects_other_kettle` |
 | FR-LIB-007 | [Functional](functional.md) | STK-001, STK-004 | Library | Verified | `AppKettleClient.async_check_connection` | `tests/test_client.py::test_check_connection_sends_nothing` |
 | FR-LIB-008 | [Functional](functional.md) | STK-001 | Library | Verified | `aioappkettle/calibration.py` (`VolumeCalibration`) | `tests/test_calibration.py` |
 | FR-LIB-009 | [Functional](functional.md) | STK-001, STK-003, STK-004 | Library | Verified | `_PushSession`, `async_connect`, `async_disconnect`, `connected` | `tests/test_client.py::test_persistent_push_and_commands_share_one_connection`, `tests/test_client.py::test_persistent_off_base_and_reconnect`, `tests/test_client.py::test_persistent_command_timeout_keeps_session`, `tests/test_client.py::test_late_reply_to_unanswered_command_is_discarded`, `tests/test_client.py::test_persistent_silence_times_out` |
 | FR-LIB-010 | [Functional](functional.md) | STK-003, STK-005 | Library | Verified | `aioappkettle/address.py` (`normalize_host`), `_async_resolve_ipv4`, `async_probe_host`, `AppKettleClient.remote_address` | `tests/test_address.py`, `tests/test_discovery.py::test_probe_host_resolves_dns_name`, `tests/test_discovery.py::test_probe_host_unresolvable_name`, `tests/test_client.py::test_persistent_off_base_and_reconnect` |
 | FR-LIB-011 | [Functional](functional.md) | STK-004, STK-005 | Library | Verified | `_Session._check_identity`, `_Session.async_ready`, `AppKettleClient.async_read_imei`, `AppKettleIdentityError` | `tests/test_client.py::test_read_imei_sends_only_keep_connect`, `tests/test_client.py::test_read_imei_without_identity`, `tests/test_client.py::test_read_imei_reuses_persistent_session`, `tests/test_client.py::test_other_kettle_is_never_controlled`, `tests/test_client.py::test_push_from_other_kettle_disconnects` |
-| NFR-PERF-002 | [Non-functional](non-functional.md) | — | Library | Verified | `DEFAULT_TIMEOUT`, `DEFAULT_PUSH_TIMEOUT` | `tests/test_client.py::test_persistent_command_timeout_keeps_session`, `tests/test_client.py::test_persistent_silence_times_out` |
+| FR-LIB-012 | [Functional](functional.md) | STK-004 | Library | Implemented | `Api`, `AppKettleClient`, `discovery.py`, [unsupported commands](../unsupported-commands.md) | Inspection, `tests/test_client.py::test_simple_commands`, `tests/test_client.py::test_keep_warm_start_sends_duration_only`, `tests/test_discovery.py::test_async_discover_sends_probe_and_closes` |
+| FR-LIB-013 | [Functional](functional.md) | STK-003, STK-007 | Library | Implemented | `AppKettleClient`, `discovery.py`, `address.py` | Inspection, `tests/test_discovery.py::test_probe_host_unicast_from_discovery_port`, `tests/test_discovery.py::test_probe_host_resolves_dns_name` |
+| NFR-PERF-002 | [Non-functional](non-functional.md) | STK-001, STK-003 | Library | Verified | `DEFAULT_TIMEOUT`, `DEFAULT_PUSH_TIMEOUT` | `tests/test_client.py::test_persistent_command_timeout_keeps_session`, `tests/test_client.py::test_persistent_silence_times_out` |
