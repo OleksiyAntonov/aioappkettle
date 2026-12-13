@@ -5,27 +5,43 @@ SPDX-License-Identifier: Apache-2.0
 
 # Unsupported kettle commands
 
-The library deliberately does not implement or send the kettle's Wi-Fi configuration
-APIs. The protocol reference identifies API `3D` and API `3E` as Wi-Fi-related,
-but their exact operations and payload formats have not been verified against
-product-specific documentation or the owner's kettle.
+The public Across request encoder has a closed allowlist: it creates packets
+only for APIs `33`, `36`, `39`, `3A`, `41`, `42`, `45` and `4A`. Every other
+numeric API code, including unknown codes, raises
+`AppKettleNotSupportedError` before packet output. UDP smart-config is not an
+Across API and has no sender in this library.
 
-| API | Current status | Reason |
+The categories below describe the library's policy, not confirmation that
+every command behaves as reported on every kettle. Some one-off owner-run
+diagnostic attempts are documented in the [design record](design.md); they
+are not supported client operations and do not authorize repeating them.
+No live command was sent as part of this change.
+
+## Deprecated
+
+| API | Reference description | Policy |
 | --- | --- | --- |
-| `3D` | Not implemented; never sent | Wi-Fi/configuration API. Exact operation and payload are unverified. |
-| `3E` | Not implemented; never sent | Wi-Fi/configuration API. Exact operation and payload are unverified. |
+| `3B` | Old start keep-warm | Deprecated; superseded by `4A`; not part of the client profile. A prior owner diagnostic received no reply. |
+| `3C` | Old stop keep-warm | Deprecated; the supported stop behavior is `3A`; not part of the client profile. A prior owner diagnostic received no reply. |
 
-They have no client method. The system
-safety requirements prohibit sending Wi-Fi provisioning, credentials, other
-configuration, or firmware APIs
-(SR-002 and SR-007, see [safety constraints](requirements/safety-constraints.md)).
-A malformed or misunderstood configuration command could disrupt
-connectivity or make recovery difficult. Wi-Fi setup is outside the
-library's scope.
+FR-LIB-020 classifies both commands as deprecated. Their no-response results
+in the owner's earlier tests are recorded in [design](design.md), not a
+reason to retry or restore them.
 
-The sole approved setting exception is the literal name operation API `45`
-(FR-LIB-019). Its observed payload and read-back do not authorize Wi-Fi
-provisioning, firmware updates or any other configuration command.
+## Out of scope
+
+| API / transport | Reference description | Reason and policy |
+| --- | --- | --- |
+| `31` | Periodic heartbeat | Not sent by supported operations. A prior one-shot diagnostic received an exact echo; a separate 180-second comparison observed seven exact echoes to seven manual heartbeats. Neither establishes benefit or a required interval ([library](design.md), [system](https://oleksiyantonov.github.io/ha-appkettle/design.html)). |
+| `3D` | Wi-Fi scan | Wi-Fi configuration and network changes are out of scope; never sent. The reference reports it as confirmed, but this library does not use it. |
+| `3E` | Join Wi-Fi by BSSID | Wi-Fi provisioning / adding the kettle to a network is out of scope; never sent. It is also listed under “Also avoid”. |
+| `43`, `44` | Read / write schedule | Schedule controls are not implemented because synchronization between the kettle's clock and the client cannot be confirmed. A prior one-shot read-only diagnostic received `C8`; `44` was not sent. |
+| `48`, `49` | Wi-Fi / MCU update status | Firmware-update-related queries are outside the supported profile. Prior owner diagnostics received `00` (refused), not a successful status result. |
+| UDP `15100` | Wi-Fi smart-config | SSID/password provisioning and adding a kettle to a network are out of scope; this library sends no smart-config packets. |
+
+Setting up an integration entry for a kettle that is already connected to the
+user's network remains supported. The exclusion concerns changing the kettle's
+Wi-Fi network, not adding the existing device to a client.
 
 ## NEVER SEND
 
@@ -36,62 +52,43 @@ These are explicit prohibitions, not candidates for future implementation:
 | `47` | Start MCU firmware update | The update service is no longer available; starting an update could leave the kettle unusable. | FR-LIB-014 |
 | `35` | Write unique code / serial number | A factory operation could change the identity relied on by clients. | FR-LIB-015 |
 
-Source: [AppKettle Revival — NEVER SEND](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md#never-send).
-These are third-party findings, not independently verified device behavior
-or a current check of the update service.
+Source: [AppKettle Revival — section 11](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md#11-untested-and-forbidden-commands-from-the-vendor-app).
+These are third-party findings, not independently verified device behavior or
+a current check of update-service availability. No live tests are permitted.
 
-Neither API has a client operation. The public `build_across` encoder
-rejects both numeric codes with `AppKettleNotSupportedError`, including
-alternative hexadecimal spellings and any payload, before producing a packet.
-There is no override, and no kettle state makes either command permissible.
-Tests exercise only local encoding; never send these commands to a real
-kettle to validate the prohibition.
-
-This protects library-generated Across requests, not arbitrary packets
-manually constructed by a consumer or another program. Low-level JSON
-framing and reply parsing do not enforce request policy.
+The public encoder rejects both codes for every payload and hexadecimal
+spelling; there is no override, and no kettle state makes either command
+permissible. Automated tests exercise local encoding only. This protects
+library-generated Across requests, not packets manually constructed by a
+consumer or another program.
 
 ## Also avoid
 
-The same [protocol reference](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md#never-send)
-advises avoiding these commands:
+The same reference advises avoiding these commands:
 
 | API | Reference description | Library policy |
 | --- | --- | --- |
-| `46` | Set Wi-Fi mode; meaning unknown | Not implemented; encoder rejects it. |
-| `3F` | Purpose unknown | Not implemented; encoder rejects it. |
-| `52`, `53` | Purpose unknown | Not implemented; encoder rejects them. |
-| `3E` | Avoid except for the reference's last-resort re-pairing procedure | Not implemented; encoder rejects it without a re-pairing exception. |
+| `46` | Set Wi-Fi mode; meaning unknown | Not implemented; the encoder rejects it. |
+| `3F`, `52`, `53` | Purpose unknown | Not implemented; the encoder rejects them. |
+| `3E` | Join Wi-Fi by BSSID, except for a reference-described last-resort procedure | Not implemented; no re-pairing exception. |
 
-FR-LIB-016 requires `build_across` to raise `AppKettleNotSupportedError`
-for these numeric codes before producing a packet, with any payload and
-alternative hexadecimal spellings. No override is provided. The
-[external 3E procedure](https://github.com/narthexfire/appkettle-revival/blob/main/docs/re-pairing.md#method-c-last-resort-0x3e-over-an-existing-connection)
-does not authorize this library to implement or send it. Wi-Fi pairing
-remains an external setup task; that procedure has not been validated here.
+FR-LIB-016 requires the encoder to reject these codes without an override.
+The [external re-pairing procedure](https://github.com/narthexfire/appkettle-revival/blob/main/docs/re-pairing.md#method-c-last-resort-0x3e-over-an-existing-connection)
+does not authorize this library to implement or send `3E`.
 
-The reference states that no factory-reset command exists. This project
-does not independently establish that for every firmware revision and
-provides no factory-reset operation. Neither unsupported commands nor
-firmware updates may be treated as a reset or recovery mechanism.
+The reference states that no factory-reset command exists. This project does
+not independently establish that for every firmware revision and provides no
+factory-reset operation.
 
-## What must happen before implementation
+## Boil and schedule fields
 
-Before either Wi-Fi API (`3D` or `3E`) can be implemented, its exact purpose,
-request fields,
-response and failure behavior must be established from a reliable
-product-specific source. Any proposal to change kettle configuration also
-needs an explicit safety review, a recovery procedure, updated requirements
-and tests. The current prohibition in SR-002 and SR-007 must be reviewed and
-formally changed before implementation; this page and the deferred task do
-not authorize sending either command.
+The supported boil request (`39`) always encodes `boilType`, `brew` and
+`delay` as zero. They are not exposed as controls and are not an alternate
+schedule or delayed-boil feature. APIs `43`/`44` remain out of scope until
+kettle/client time synchronization can be established and separately reviewed.
 
-All automated tests must continue to use a loopback test server and must
-never contact a real kettle. Live device tests require the owner's explicit
-approval and must not be initiated autonomously.
+## Enforcement and verification
 
-The boil request (API `39`) also contains brew-time and delay-time bytes that
-are currently fixed at zero. They are not separate commands, and their
-meanings and supported ranges have not been established. Do not change those
-values or treat them as implemented features without product-specific
-evidence and a separate safety review.
+FR-LIB-012, FR-LIB-020 and safety allocations SR-002/SR-007 define the
+supported profile and exclusions. Tests use synthetic requests and never
+contact a real kettle. Live tests of unsupported operations are not permitted.

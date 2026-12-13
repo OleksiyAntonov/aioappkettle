@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """TCP client tests.
 
-Covers FR-LIB-002, FR-LIB-004, FR-LIB-005, FR-LIB-018, FR-LIB-019,
+Covers FR-LIB-002, FR-LIB-004, FR-LIB-005, FR-LIB-018..020,
 SR-003..005 and SR-008.
 """
 
@@ -100,10 +100,19 @@ class FakeKettle:
 
 
 def across_frame(api: str, content: bytes, imei: str | None = "123", *, serial: int = 1) -> bytes:
-    payload: dict[str, str] = {"data3": build_across(api, serial, content)}
+    payload: dict[str, str] = {"data3": _response_across(api, serial, content)}
     if imei is not None:
         payload["imei"] = imei
     return encode_frame(payload)
+
+
+def _response_across(api: str, serial: int, content: bytes) -> str:
+    """Build a synthetic reply, including response APIs outside the request allowlist."""
+    message = b"\x00\x00" + bytes(6) + bytes([serial, int(api, 16)]) + b"\x00\x00" + content
+    stuffed = (len(message) + 1).to_bytes(2, "big") + message
+    stuffed = stuffed.replace(b"\xaa", b"\xaa\x55")
+    checksum = bytes([(sum(stuffed) ^ 0xFF) & 0xFF])
+    return (b"\xaa" + stuffed + checksum.replace(b"\xaa", b"\xaa\x55")).hex().upper()
 
 
 STANDBY_STATUS = bytes.fromhex("00020000146400000000")

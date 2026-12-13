@@ -46,7 +46,7 @@
     {
       "id": "FR-LIB-005",
       "document": "functional.md",
-      "requirement": "The library shall provide boil (target 40–100 °C, keep warm 0–30 min), stop (3A), keep-warm start (4A, one duration byte of 1–30 min) and standby (42) commands. It shall validate boil parameters and keep-warm start duration before connecting. For standalone keep-warm it shall request status under the same session lock immediately before 4A and reject standby, unknown temperature or temperature below 60 °C without sending 4A, wake or fallback; 60 °C is allowed outside standby. Status failures shall prevent 4A. Local status rejections shall raise `AppKettleCommandRejectedError` with API `START_KEEP_WARM` and reason `keep_warm_standby` or `keep_warm_temperature_required`. Stop uses 3A without a state precondition. Boil shall read the status in the same session, refuse when the kettle is off its base, wake it (41) unless it is heating or keeping warm and then send 39 with the target and keep-warm time. A negative acknowledgement shall raise `AppKettleCommandRejectedError` with the rejected API and raw reply content when available. A command queued behind an unanswered request shall be sent on the same session when it is still valid (FR-LIB-009), or once on a new session when the session closed meanwhile, instead of failing unsent.",
+      "requirement": "The library shall provide boil (target 40–100 °C, keep warm 0–30 min), stop (3A), keep-warm start (4A, one duration byte of 1–30 min) and standby (42) commands. It shall validate boil parameters and keep-warm start duration before connecting. API 39 shall always encode `boilType`, `brew` and `delay` as zero; it shall not expose schedule or delayed-boil settings. For standalone keep-warm it shall request status under the same session lock immediately before 4A and reject standby, unknown temperature or temperature below 60 °C without sending 4A, wake or fallback; 60 °C is allowed outside standby. Status failures shall prevent 4A. Local status rejections shall raise `AppKettleCommandRejectedError` with API `START_KEEP_WARM` and reason `keep_warm_standby` or `keep_warm_temperature_required`. Stop uses 3A without a state precondition. Boil shall read the status in the same session, refuse when the kettle is off its base, wake it (41) unless it is heating or keeping warm and then send 39 with the target and keep-warm time. A negative acknowledgement shall raise `AppKettleCommandRejectedError` with the rejected API and raw reply content when available. A command queued behind an unanswered request shall be sent on the same session when it is still valid (FR-LIB-009), or once on a new session when the session closed meanwhile, instead of failing unsent.",
       "status": "Implemented (live verification pending: library keep-warm status guard)",
       "sources": [
         "STK-002",
@@ -122,7 +122,7 @@
     {
       "id": "FR-LIB-012",
       "document": "functional.md",
-      "requirement": "The public client operations shall send only `KeepConnect`, discovery probes and Across APIs 33, 36, 39, 3A, 41, 42, 45 and 4A. API 33 shall be sent only on an explicit library call; API 45 only by an explicit name change (FR-LIB-019). Apart from that literal name setting, they shall not send Wi-Fi pairing, credentials, configuration or firmware requests.",
+      "requirement": "The public client operations shall send only `KeepConnect`, discovery probes and Across APIs 33, 36, 39, 3A, 41, 42, 45 and 4A. API 33 shall be sent only on an explicit library call; API 45 only by an explicit name change (FR-LIB-019). Apart from that literal name setting, they shall not send Wi-Fi scanning or pairing, credentials, configuration, schedule, heartbeat or firmware requests, nor smart-config packets on UDP 15100. The public Across encoder shall enforce the API allowlist (FR-LIB-020).",
       "status": "Implemented",
       "sources": [
         "STK-004"
@@ -174,7 +174,7 @@
       "id": "FR-LIB-017",
       "document": "functional.md",
       "requirement": "On an explicit call the library shall send one Across API 33 request with empty content and return either the unmodified response content including its acknowledgement or the decoded Wi-Fi network name, MCU firmware version and reported nominal power in watts. It shall reject a negative or empty acknowledgement and truncated or invalid encoded fields, use the existing identity-checked session and never log the reply content. The Wi-Fi version and other unknown fields shall remain uninterpreted; reported nominal power is not a live measurement.",
-      "status": "Implemented (live library verification pending)",
+      "status": "Verified (live decoded read via Home Assistant, 2026-12-13)",
       "sources": [
         "STK-001",
         "STK-004"
@@ -195,10 +195,20 @@
       "id": "FR-LIB-019",
       "document": "functional.md",
       "requirement": "Discovery shall decode UTF-8 and expose the literal `AP_ssid` as `KettleInfo.name`, without adding/removing `AK_`; absent, blank or non-string names shall be `None`, and existing names above the write limit shall remain readable. `async_set_name(name)` shall validate non-empty printable text without edge whitespace and 1–32 UTF-8 bytes before network I/O, without truncation. It shall send API 45 once with prefix `0100`, content `04`, the byte length and literal bytes, on the identity-checked serialized session. A matching API/serial `C8` and one exact identity-checked discovery read-back after a one-second settling interval shall be required; failures shall raise library exceptions, never retry or restore. Name contents shall be excluded from debug logs and protocol events. The limit is application policy, not the firmware maximum.",
-      "status": "Implemented (owner-run library verification pending)",
+      "status": "Verified (owner-run HA rename and read-back 2026-12-13)",
       "sources": [
         "STK-001",
         "STK-002",
+        "STK-004"
+      ],
+      "owner": "Library"
+    },
+    {
+      "id": "FR-LIB-020",
+      "document": "functional.md",
+      "requirement": "Supported library client operations and the public Across request encoder shall produce packets only for APIs 33, 36, 39, 3A, 41, 42, 45 and 4A; every other numeric API, including unrecognized codes, shall raise `AppKettleNotSupportedError` before packet output. APIs 3B/3C are deprecated and shall not be sent by supported operations. API 31 heartbeat, APIs 43/44 schedules, APIs 48/49 firmware-update status, API 3D Wi-Fi scan, API 3E network join and smart-config UDP 15100 are outside scope and shall not be sent by supported operations. Schedule operations are excluded because synchronization of kettle time with the client cannot be confirmed. APIs 35/47 are prohibited (FR-LIB-014/015); APIs 46/3F/52/53/3E are also avoided (FR-LIB-016). Manual diagnostics that construct packets outside the public encoder are not library features.",
+      "status": "Verified",
+      "sources": [
         "STK-004"
       ],
       "owner": "Library"

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Oleksiy Antonov
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for the Across layer (FR-LIB-003, FR-LIB-004, FR-LIB-014 to FR-LIB-016)."""
+"""Across tests for FR-LIB-003/004, FR-LIB-014..016 and FR-LIB-020."""
 
 from __future__ import annotations
 
@@ -20,6 +20,12 @@ def test_build_layout_and_checksum() -> None:
     # Length 0x0D, prefix, message ID, serial 1, API 36, retain; ~(0x0D + 0x01 + 0x36).
     assert frame == "AA000D000000000000000001360000BB"
     assert checksum(bytes.fromhex(frame[2:-2])) == 0xBB
+
+
+def test_request_encoder_has_closed_allowlist() -> None:
+    expected = {"33", "36", "39", "3A", "41", "42", "45", "4A"}
+    assert {api.value for api in Api} == expected
+    assert {parse_across(build_across(api, 1)).api for api in Api} == expected
 
 
 def test_name_request_uses_verified_prefix() -> None:
@@ -52,15 +58,48 @@ def test_serial_range() -> None:
 @pytest.mark.parametrize("api", ["35", "47", "0x35", "0X47", "0035", " 47 "])
 @pytest.mark.parametrize("content", [b"", b"\x00\x01"])
 def test_forbidden_commands_cannot_be_encoded(api: str, content: bytes) -> None:
-    with pytest.raises(AppKettleNotSupportedError, match="forbidden"):
+    with pytest.raises(AppKettleNotSupportedError, match="not supported"):
         build_across(api, 1, content)
 
 
 @pytest.mark.parametrize("api", ["3E", "3F", "46", "52", "53", "0x3e", "003f", " 46 "])
 @pytest.mark.parametrize("content", [b"", b"\x00\x01"])
 def test_avoided_commands_cannot_be_encoded(api: str, content: bytes) -> None:
-    with pytest.raises(AppKettleNotSupportedError, match="unsupported"):
+    with pytest.raises(AppKettleNotSupportedError, match="not supported"):
         build_across(api, 1, content)
+
+
+@pytest.mark.parametrize(
+    "api",
+    [
+        "31",
+        "3B",
+        "3C",
+        "3D",
+        "43",
+        "44",
+        "48",
+        "49",
+        "0x31",
+        "003B",
+        " 43 ",
+    ],
+)
+@pytest.mark.parametrize("content", [b"", b"\x00\x01"])
+def test_deprecated_and_out_of_scope_commands_cannot_be_encoded(api: str, content: bytes) -> None:
+    with pytest.raises(AppKettleNotSupportedError, match="not supported"):
+        build_across(api, 1, content)
+
+
+@pytest.mark.parametrize("api", ["FF", "0xFF", "0100"])
+def test_unknown_commands_cannot_be_encoded(api: str) -> None:
+    with pytest.raises(AppKettleNotSupportedError, match="not supported"):
+        build_across(api, 1)
+
+
+def test_unsupported_command_is_rejected_before_serial_validation() -> None:
+    with pytest.raises(AppKettleNotSupportedError, match="not supported"):
+        build_across("31", 0)
 
 
 @pytest.mark.parametrize(

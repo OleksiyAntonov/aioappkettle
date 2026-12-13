@@ -41,8 +41,9 @@ _STATUS_LENGTH: Final = 10
 class Api(StrEnum):
     """API codes used by this library (two uppercase hexadecimal digits).
 
-    Except for the explicit literal-name setting, Wi-Fi, pairing and address
-    configuration commands are deliberately not listed (SR-007).
+    This enum is also the allowlist for outgoing requests. Except for the
+    explicit literal-name setting, configuration commands are not listed
+    (SR-007).
     """
 
     GET_DEVICE_INFO = "33"
@@ -53,6 +54,9 @@ class Api(StrEnum):
     STANDBY = "42"
     SET_NAME = "45"
     START_KEEP_WARM = "4A"
+
+
+_SUPPORTED_REQUEST_APIS: Final = frozenset(int(api, 16) for api in Api)
 
 
 _STATES: Final = {
@@ -94,17 +98,11 @@ def checksum(stuffed: bytes) -> int:
 
 def build_across(api: str, serial: int, content: bytes = b"") -> str:
     """Encode one request as uppercase hexadecimal text for ``data2``."""
+    api_code = int(api, 16)
+    if api_code not in _SUPPORTED_REQUEST_APIS:
+        raise AppKettleNotSupportedError(f"API {api_code:02X} is not supported by this library")
     if not 1 <= serial <= 0xFF:  # noqa: PLR2004
         raise ValueError("serial must be between 1 and 255")
-    api_code = int(api, 16)
-    if api_code in (0x35, 0x47):
-        raise AppKettleNotSupportedError(
-            f"API {api_code:02X} is forbidden: firmware update or device identity write"
-        )
-    if api_code in (0x3E, 0x3F, 0x46, 0x52, 0x53):
-        raise AppKettleNotSupportedError(
-            f"API {api_code:02X} is unsupported: Wi-Fi configuration or unknown operation"
-        )
     prefix = b"\x01\x00" if api_code == int(Api.SET_NAME, 16) else PREFIX_OPERATIONAL
     message = prefix + MESSAGE_ID + bytes([serial, api_code]) + RETAIN + content
     stuffed = _stuff((len(message) + 1).to_bytes(2, "big") + message)

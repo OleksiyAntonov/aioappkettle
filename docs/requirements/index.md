@@ -66,7 +66,7 @@ copied here.
 | Responsibility | Library allocation | System or integration allocation |
 | --- | --- | --- |
 | Frames, discovery, status and identity | FR-LIB-001..004, FR-LIB-006, FR-LIB-010..011, FR-LIB-017; [protocol profile](../protocol.md) | HA setup, display and identity errors |
-| Commands, validation and allowed APIs | FR-LIB-005, FR-LIB-012, FR-LIB-014..016; [safety constraints](safety-constraints.md) | User actions, HA availability, confirmations and errors |
+| Commands, validation and allowed APIs | FR-LIB-005, FR-LIB-012, FR-LIB-014..016, FR-LIB-020; [safety constraints](safety-constraints.md) | User actions, HA availability, confirmations and errors |
 | Sessions and timeouts | FR-LIB-002, FR-LIB-007, FR-LIB-009, NFR-PERF-002 | HA lifecycle and reconnect scheduling |
 | Calibration | FR-LIB-008 conversion and serialization | HA wizard, measurements and stored options |
 | Network security | FR-LIB-013 and library security guidance | System isolation policy, HA acknowledgement and deployment guidance |
@@ -83,7 +83,8 @@ between repositories.
 | Status | Draft, Implemented, Verified, Open (blocked by an open point), Rejected, Obsolete |
 
 Priorities express importance, independently of the normative **shall** wording:
-Critical applies to the explicit prohibited-command requirements FR-LIB-014..016;
+Critical applies to the explicit prohibited-command requirements FR-LIB-014..016
+and the fail-closed API profile FR-LIB-020;
 High replaces Must, Medium replaces Should, and Low replaces Could.
 Rationale columns use a 100px minimum width and otherwise auto-size.
 

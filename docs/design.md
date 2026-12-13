@@ -101,7 +101,10 @@ reports 4A working on one kettle. The owner's kettle also acknowledged 4A
 and started a three-minute keep-warm cycle. Start checks status before 4A,
 without automatic wake or fallback;
 `async_stop` uses 3A for both heating and keep-warm. The former 3B and 3C
-mappings are not implemented.
+mappings are deprecated and not implemented. The profile also keeps the
+brew-type, brew-time and delay bytes of API 39 at zero; it exposes no schedule
+or delayed-boil control because synchronization with the kettle's clock is
+unconfirmed.
 
 API 33 is an explicit request. The library can return raw content including
 the acknowledgement, or decode the observed length-prefixed Wi-Fi name, MCU
@@ -292,17 +295,18 @@ exposes the IP address of the current persistent session.
 
 ## 6. Error handling
 
-**Never-send policy (FR-LIB-014, FR-LIB-015).** `build_across` checks the
-numeric API code before encoding and raises `AppKettleNotSupportedError`
-for `35` and `47`, without an override. They are absent from `Api` and all
-client operations. This implements the
-[reference warning](unsupported-commands.md#never-send) independently of
-kettle state. Reply parsing remains unchanged. Raw JSON framing cannot
-prevent consumers from manually constructing their own protocol packets.
-FR-LIB-016 additionally excludes `46`, `3F`, `52`, `53` and `3E` at the same
-encoder boundary. The external re-pairing exception for `3E` is not supported.
-No factory-reset operation is implemented; see
-[source and scope](unsupported-commands.md#also-avoid).
+**Outgoing API allowlist (FR-LIB-014..016, FR-LIB-020).** `build_across`
+encodes only the APIs in `Api` (`33`, `36`, `39`, `3A`, `41`, `42`, `45`,
+`4A`). Every other numeric code is rejected with
+`AppKettleNotSupportedError`, including `35`/`47` (never send), `46`/`3F`/
+`52`/`53`/`3E` (avoid), deprecated `3B`/`3C`, out-of-scope `31`, `3D`,
+`43`/`44`, `48`/`49`, and unknown codes. Wi-Fi smart-config on UDP 15100 is
+also out of scope and has no sender. Schedule commands are excluded because
+the library cannot confirm time synchronization with the kettle. This
+implements the [reference policy](unsupported-commands.md) at the request
+encoder boundary. It does not prevent consumers from manually constructing
+their own protocol packets or raw JSON. No factory-reset operation is
+implemented.
 
 | Exception | Raised when |
 | --- | --- |
@@ -646,7 +650,7 @@ No further boundary writes are needed for the selected application policy.
 | FR-LIB-002 | `KeepConnect`, first frame without a request, `app_cmd` 62 requests answered with the same API, reply checksum, persistent session reuse | Serial number wrap-around, timeouts and error mapping | — |
 | FR-LIB-003 | Broadcast probe and replies (kettle pick list during setup) | — | — |
 | FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base; level hidden in needs re-seat; keep-warm countdown observed | Unknown state codes, short status block | — |
-| FR-LIB-005 | Boil, stop, standby and standalone 4A acknowledged; three-minute countdown; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged; 3A stopped active keep-warm | Duration validation, status guard and failures, no fallback on NACK; stop queued behind a closed session, late replies | New library status guard and resulting 4A sequence on the owner's kettle |
+| FR-LIB-005 | Boil, stop, standby and standalone 4A acknowledged; three-minute countdown; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged; 3A stopped active keep-warm. HA showed Start keep-warm unavailable in ready and standby at 19 °C on 2026-12-13; no press was attempted. | Duration validation, status guard and failures, no fallback on NACK; stop queued behind a closed session, late replies | The HA availability observation does not isolate the standby condition or exercise the library's in-session recheck and resulting 4A sequence. |
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
 | FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |
@@ -656,8 +660,9 @@ No further boundary writes are needed for the selected application policy.
 | FR-LIB-014 | Not applicable: dangerous command must never be sent | Encoder rejects API 47, alternative hex spellings and arbitrary payloads; inspection confirms no client operation or override | None; no live test permitted |
 | FR-LIB-015 | Not applicable: dangerous command must never be sent | Encoder rejects API 35, alternative hex spellings and arbitrary payloads; inspection confirms no client operation or override | None; no live test permitted |
 | FR-LIB-016 | Not applicable: unsupported operations are excluded | Encoder rejects 46, 3F, 52, 53 and 3E, alternative hex spellings and arbitrary payloads; no client operation, override or re-pairing exception | None; local-only verification |
-| FR-LIB-017 | Manual diagnostic: API 33 received a `C8` reply in one attempt; owner confirmed Wi-Fi name and MCU version | Standalone and persistent sessions, raw and decoded replies, malformed fields, rejection and log redaction | Owner-run verification of the library operation |
-| FR-LIB-019 | Private diagnostic: literal names, matching API/serial C8, hyphens, 32/33 ASCII bytes and 32 UTF-8 bytes | Public API validation, prefixes, serialized read-back, mismatches, wrong serial, no retry, privacy | Owner-run verification of the library operation and HA text entity |
+| FR-LIB-017 | Owner-run HA startup 2026-12-13, 19:52 CET: one empty API 33 request on the existing session, reply serial `2` matching the request, reply content redacted in Core logs. HA diagnostics reported MCU `1.2`, `2400 W` nominal and a redacted Wi-Fi name; the enabled Wi-Fi sensor had a value. Earlier manual diagnostic confirmed the `C8` reply and Wi-Fi name. | Standalone API 33 and public raw-return path, bad acknowledgements and malformed fields | — |
+| FR-LIB-019 | Owner-run HA rename and exact name read-back on 2026-12-13; private diagnostics also covered matching API/serial C8, hyphens, 32/33 ASCII bytes and 32 UTF-8 bytes | Public API validation, prefixes, serialized read-back, mismatches, wrong serial, no retry, privacy | — |
+| FR-LIB-020 | Not applicable: excluded operations must never be sent | Encoder rejects every API outside the eight-code allowlist, including arbitrary payloads, aliases and unknown codes; no smart-config sender exists | None; local-only verification |
 | NFR-PERF-002 | — | 10 s request timeout, 45 s reader expiry | — |
 
 ## Open points
@@ -672,3 +677,8 @@ them; only those affecting the library are listed here.
 | OP-3 | Case of the hexadecimal frame length (lowercase assumed) | FR-LIB-001 |
 | OP-8 | Persistent session confirmed 2026-12-11 (push, connection loss and reconnection); longer session lifetime, keep-warm push and contention with another controller are still unknown | — |
 | OP-9 | State code 1 after switching the base on, until the kettle is lifted and set back, is `needs_reseat`. Temperature remains available but its accuracy is unverified; the raw level is hidden after differing before and after reseating. Hiding and recovery were verified on the owner's kettle. | FR-LIB-004 |
+| OP-10 | Archived HA Core logs, 2026-12-12 22:18 to 2026-12-13 00:57 CET: matching API and serial in 33 request/reply pairs (`39`: 9; `3A`: 4; `41`: 9; `42`: 2; `4A`: 9, including a `00` rejection). No mismatch in this sample from one kettle. Correlation is unchanged; in particular, API 36 can be unsolicited. | FR-LIB-009 |
+| OP-11 | The owner's 2026-12-11 discovery captures show zero-based field 3 `0.4.9` and field 4 `&&1`. The 2026-12-13 HA read reports MCU `1.2` via API 33, separately from registry firmware `0.4.9`. Field 4 is not the literal API 33 version on this kettle; its meaning remains unknown. | FR-LIB-006, FR-LIB-017 |
+| OP-12 | The vendor app's discovery suffix is reported as weekday `W`, while this client sends `-1` and other reference clients send `-2`. Owner-kettle replies have been observed for `-1`; do not change the probe without new evidence. | FR-LIB-003 |
+| OP-13 | In 18 distinct archived API 36 frames (2026-12-11 18:08:54–18:09:13 CET), raw content offset 1 (immediately following `C8`) was `00` during heating and ready. This is consistent with, but does not establish, the reported normal-mode meaning. Other mode values remain unverified; no schedule APIs were sent for this check. | FR-LIB-004 |
+| OP-14 | Six archived initial API A4 frames from 2026-12-13 began with `41`, `4B`, `80`, `9F`, `D3` and `F7`. The first byte is not a fixed `C8`. The remaining layout is unverified, so A4 remains an identity frame, not a status source. | FR-LIB-006 |
