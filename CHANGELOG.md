@@ -13,6 +13,10 @@ The format follows
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-14
+
+- Mark the package as Beta.
+
 ## [0.1.1] - 2026-12-14
 
 - Initial public release.
