@@ -32,4 +32,5 @@ MIN_TARGET_TEMPERATURE_C: Final = 40
 MAX_TARGET_TEMPERATURE_C: Final = 100
 MIN_KEEP_WARM_MIN: Final = 0
 MAX_KEEP_WARM_MIN: Final = 30
+MIN_KEEP_WARM_TEMPERATURE_C: Final = 60
 """Accepted command ranges (SR-008), chosen conservatively by the owner."""

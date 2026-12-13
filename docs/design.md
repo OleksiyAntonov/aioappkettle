@@ -96,8 +96,8 @@ reference, OP-1). Requests used:
 
 The [AppKettle Revival protocol](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md)
 reports 4A working on one kettle. The owner's kettle also acknowledged 4A
-and started a three-minute keep-warm cycle. Start sends 4A directly, without
-automatic wake or fallback;
+and started a three-minute keep-warm cycle. Start checks status before 4A,
+without automatic wake or fallback;
 `async_stop` uses 3A for both heating and keep-warm. The former 3B and 3C
 mappings are not implemented.
 
@@ -250,10 +250,15 @@ reuses a connected persistent session.
 (SR-008), reads the status in the same session, refuses off the base, wakes
 the kettle (API 41) unless it is heating or keeping warm and then sends
 API 39. A NACK raises `AppKettleCommandRejectedError` with the API name and
-raw reply content, without discarding a healthy session. A timeout keeps a
-session that still receives status, so a stop queued behind an unanswered
-command is sent at once; cancellation closes the session. A command queued
-while the session closes is sent once on a new session, never after it was
+raw reply content, without discarding a healthy session. Standalone keep-warm
+requests status in the same locked session, refuses standby or an unknown or
+sub-60 °C temperature with a machine-readable rejection reason, and otherwise
+sends 4A without waking or fallback. A status failure prevents the command.
+The first matching status can be a push and the check is not atomic with device
+execution. This does not affect keep-warm requested as part of boil. A timeout
+keeps a session that still receives status, so a stop queued behind an
+unanswered command is sent at once; cancellation closes the session. A command
+queued while the session closes is sent once on a new session, never after it was
 sent (SR-004). Stop has no state precondition (SR-003).
 
 **Addresses (FR-LIB-010).** `asyncio.open_connection` resolves a DNS name on
@@ -281,12 +286,12 @@ exposes the IP address of the current persistent session.
 | `AppKettleTimeoutError` | A handshake or request sequence exceeded its timeout (subclass of the connection error). |
 | `AppKettleProtocolError` | Received data does not match the protocol. |
 | `AppKettleIdentityError` | The device reported another IMEI or none (subclass of the protocol error; carries the reported IMEI). |
-| `AppKettleCommandRejectedError` | A safety check (for example off base) or the kettle refused a command. |
+| `AppKettleCommandRejectedError` | A safety check (for example off base) or the kettle refused a command. Local keep-warm state/temperature rejections carry a `reason`; kettle NACKs may carry the API and raw reply. |
 | `AppKettleNotSupportedError` | The operation is deliberately not implemented ([unsupported commands](unsupported-commands.md)). |
 
-Invalid arguments (ranges, host names, calibration data) raise
-`ValueError` before any network traffic. The library never retries a
-command (SR-004).
+Invalid command ranges raise `AppKettleCommandRejectedError` before network
+traffic. Invalid host names and calibration data raise `ValueError`. The
+library never retries a command (SR-004).
 
 ## 7. Data model
 
@@ -352,7 +357,7 @@ transition was observed. After supervised heating to 70 °C, 4A `03`
 received `C8` and started a cycle which counted down 3, 2, 1, then returned
 to ready with a reported duration of 3 minutes. The owner later confirmed
 60 °C as the boundary. A separate 4A `03` in standby at 66 °C returned
-`00`. The library does not enforce these state or temperature conditions.
+`00`. These observations predate the library's status guard.
 
 | Requirement | Confirmed on the kettle | Verified by tests only | Pending live check |
 | --- | --- | --- | --- |
@@ -360,7 +365,7 @@ to ready with a reported duration of 3 minutes. The owner later confirmed
 | FR-LIB-002 | `KeepConnect`, first frame without a request, `app_cmd` 62 requests answered with the same API, reply checksum, persistent session reuse | Serial number wrap-around, timeouts and error mapping | — |
 | FR-LIB-003 | Broadcast probe and replies (kettle pick list during setup) | — | — |
 | FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base; level hidden in needs re-seat; keep-warm countdown observed | Unknown state codes, short status block | — |
-| FR-LIB-005 | Boil, stop, standby and standalone 4A acknowledged; three-minute countdown; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged; 3A stopped active keep-warm | Duration validation, no fallback on NACK; stop queued behind a closed session, late replies | — |
+| FR-LIB-005 | Boil, stop, standby and standalone 4A acknowledged; three-minute countdown; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged; 3A stopped active keep-warm | Duration validation, status guard and failures, no fallback on NACK; stop queued behind a closed session, late replies | New library status guard and resulting 4A sequence on the owner's kettle |
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
 | FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |

@@ -46,10 +46,12 @@ class AppKettleCommandRejectedError(AppKettleError):
         *,
         api: str | None = None,
         reply_content: bytes | None = None,
+        reason: str | None = None,
     ) -> None:
-        """Store protocol details when the kettle rejected a command."""
+        """Store protocol details or the machine-readable local rejection reason."""
         self.api = api
         self.reply_content = reply_content
+        self.reason = reason
         super().__init__(message)
 
 

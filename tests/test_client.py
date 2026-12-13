@@ -60,6 +60,7 @@ class FakeKettle:
         self.closed = asyncio.Event()
         self.handshake_received = asyncio.Event()
         self.request_received = asyncio.Event()
+        self.keep_warm_received = asyncio.Event()
 
     async def handler(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self.writer = writer
@@ -73,6 +74,8 @@ class FakeKettle:
                 request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
                 self.requests.append((request.api, request.content))
                 self.request_received.set()
+                if request.api == "4A":
+                    self.keep_warm_received.set()
                 if request.api not in self.replies:
                     continue
                 # Unrelated frames first: no data3, another API, then the reply split.
@@ -97,6 +100,9 @@ def across_frame(api: str, content: bytes, imei: str | None = "123") -> bytes:
 STANDBY_STATUS = bytes.fromhex("00020000146400000000")
 HEATING_STATUS = bytes.fromhex("C8000400001a6402290000")
 OFF_BASE_STATUS = bytes.fromhex("00000000106400000000")
+READY_60_STATUS = bytes.fromhex("000300003c6402290000")
+READY_59_STATUS = bytes.fromhex("000300003b6402290000")
+STANDBY_66_STATUS = bytes.fromhex("00020000426402290000")
 ACK = b"\xc8"
 
 
@@ -159,9 +165,98 @@ async def test_simple_commands(serve: Any, method: str, api: str) -> None:
 
 @pytest.mark.parametrize("duration", [1, 15, 30])
 async def test_keep_warm_start_sends_duration_only(serve: Any, duration: int) -> None:
-    kettle = FakeKettle({"4A": ACK})
+    kettle = FakeKettle({"36": READY_60_STATUS, "4A": ACK})
     await (await _client(serve, kettle)).async_keep_warm_start(duration)
-    assert kettle.requests == [("4A", bytes([duration]))]
+    assert kettle.requests == [("36", b""), ("4A", bytes([duration]))]
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        (READY_59_STATUS, "keep_warm_temperature_required"),
+        (OFF_BASE_STATUS, "keep_warm_temperature_required"),
+        (STANDBY_66_STATUS, "keep_warm_standby"),
+    ],
+)
+async def test_keep_warm_rejects_status_before_command(
+    serve: Any, status: bytes, reason: str
+) -> None:
+    kettle = FakeKettle({"36": status, "4A": ACK})
+    with pytest.raises(AppKettleCommandRejectedError) as err:
+        await (await _client(serve, kettle)).async_keep_warm_start(3)
+    assert err.value.api == "START_KEEP_WARM"
+    assert err.value.reason == reason
+    assert err.value.reply_content is None
+    assert kettle.requests == [("36", b"")]
+
+
+async def test_keep_warm_rechecks_persistent_status_before_command(serve: Any) -> None:
+    kettle = FakeKettle({"36": READY_60_STATUS, "4A": ACK})
+    client = await _client(serve, kettle)
+    async with client:
+        await client.async_connect(lambda _: None, lambda _: None)
+        assert (await client.async_get_status()).temperature_c == 60
+        kettle.replies["36"] = READY_59_STATUS
+        with pytest.raises(AppKettleCommandRejectedError, match="temperature"):
+            await client.async_keep_warm_start(3)
+        assert client.connected
+    assert kettle.requests == [("36", b""), ("36", b"")]
+
+
+async def test_keep_warm_starts_on_persistent_session_at_boundary(serve: Any) -> None:
+    kettle = FakeKettle({"36": READY_60_STATUS, "4A": ACK})
+    client = await _client(serve, kettle)
+    async with client:
+        await client.async_connect(lambda _: None, lambda _: None)
+        await client.async_keep_warm_start(3)
+        assert client.connected
+        assert len(kettle.keep_connect) == 1
+    assert kettle.requests == [("36", b""), ("4A", b"\x03")]
+
+
+async def test_queued_keep_warm_checks_status_after_reconnect(serve: Any) -> None:
+    kettle = FakeKettle({"36": READY_59_STATUS, "4A": ACK})
+    client = await _client(serve, kettle)
+    async with client:
+        await client.async_connect(lambda _: None, lambda _: None)
+        pending = asyncio.create_task(client.async_standby())
+        await asyncio.wait_for(kettle.request_received.wait(), 1)
+        keep_warm = asyncio.create_task(client.async_keep_warm_start(3))
+        await asyncio.sleep(0)
+        assert kettle.writer is not None
+        kettle.writer.close()
+        with pytest.raises(AppKettleConnectionError):
+            await pending
+        with pytest.raises(AppKettleCommandRejectedError, match="temperature"):
+            await keep_warm
+        assert len(kettle.keep_connect) == 2
+    assert kettle.requests == [("42", b""), ("36", b"")]
+
+
+async def test_stop_queued_behind_keep_warm_status_timeout(serve: Any) -> None:
+    kettle = FakeKettle({"3A": ACK})
+    client = await _client(serve, kettle, client_timeout=0.1)
+    async with client:
+        await client.async_connect(lambda _: None, lambda _: None)
+        start = asyncio.create_task(client.async_keep_warm_start(3))
+        await asyncio.wait_for(kettle.request_received.wait(), 1)
+        stop = asyncio.create_task(client.async_stop())
+        with pytest.raises(AppKettleTimeoutError):
+            await start
+        await asyncio.wait_for(stop, 1)
+    assert kettle.requests == [("36", b""), ("3A", b"")]
+
+
+@pytest.mark.parametrize("reply", [b"", None])
+async def test_keep_warm_status_failure_does_not_send_command(
+    serve: Any, reply: bytes | None
+) -> None:
+    kettle = FakeKettle({"4A": ACK})
+    if reply is not None:
+        kettle.replies["36"] = reply
+    with pytest.raises((AppKettleProtocolError, AppKettleTimeoutError)):
+        await (await _client(serve, kettle, client_timeout=0.1)).async_keep_warm_start(3)
+    assert kettle.requests == [("36", b"")]
 
 
 @pytest.mark.parametrize("duration", [-1, 0, 31, 256, True, False, 1.5, "1", None])
@@ -174,10 +269,10 @@ async def test_keep_warm_ranges_are_checked_before_connecting(duration: Any) -> 
 
 
 async def test_keep_warm_nack_has_no_wake_or_fallback(serve: Any) -> None:
-    kettle = FakeKettle({"4A": b"\x00"})
+    kettle = FakeKettle({"36": READY_60_STATUS, "4A": b"\x00"})
     with pytest.raises(AppKettleCommandRejectedError):
         await (await _client(serve, kettle)).async_keep_warm_start(10)
-    assert kettle.requests == [("4A", b"\x0a")]
+    assert kettle.requests == [("36", b""), ("4A", b"\x0a")]
 
 
 @pytest.mark.parametrize(
@@ -400,21 +495,21 @@ async def test_queued_stop_after_unanswered_command_uses_same_session(
 
     A prior live test with a now-removed command exposed this failure.
     """
-    kettle = FakeKettle({"3A": ACK})
+    kettle = FakeKettle({"36": READY_60_STATUS, "3A": ACK})
     client = await _client(serve, kettle, client_timeout=0.2)
     errors = []
     caplog.set_level(logging.DEBUG, logger="aioappkettle")
     async with client:
         await client.async_connect(lambda _: None, errors.append)
         unanswered = asyncio.create_task(client.async_keep_warm_start(10))
-        await asyncio.wait_for(kettle.request_received.wait(), 1)
+        await asyncio.wait_for(kettle.keep_warm_received.wait(), 1)
         stop = asyncio.create_task(client.async_stop())
         await asyncio.sleep(0)
         with pytest.raises(AppKettleTimeoutError):
             await unanswered
         await asyncio.wait_for(stop, 1)
         assert client.connected
-        assert kettle.requests == [("4A", b"\x0a"), ("3A", b"")]
+        assert kettle.requests == [("36", b""), ("4A", b"\x0a"), ("3A", b"")]
         assert len(kettle.keep_connect) == 1
     assert errors == []
     assert "Sending API 4A" in caplog.text
@@ -423,13 +518,13 @@ async def test_queued_stop_after_unanswered_command_uses_same_session(
 
 async def test_queued_stop_reconnects_when_session_closed(serve: Any) -> None:
     """SR-003, SR-004: a queued, unsent stop is sent once after the session closed."""
-    kettle = FakeKettle({"3A": ACK})
+    kettle = FakeKettle({"36": READY_60_STATUS, "3A": ACK})
     client = await _client(serve, kettle)
     errors = []
     async with client:
         await client.async_connect(lambda _: None, errors.append)
         unanswered = asyncio.create_task(client.async_keep_warm_start(10))
-        await asyncio.wait_for(kettle.request_received.wait(), 1)
+        await asyncio.wait_for(kettle.keep_warm_received.wait(), 1)
         stop = asyncio.create_task(client.async_stop())
         await asyncio.sleep(0)
         assert kettle.writer is not None
@@ -438,7 +533,7 @@ async def test_queued_stop_reconnects_when_session_closed(serve: Any) -> None:
             await unanswered
         await asyncio.wait_for(stop, 1)
         assert client.connected
-        assert kettle.requests == [("4A", b"\x0a"), ("3A", b"")]
+        assert kettle.requests == [("36", b""), ("4A", b"\x0a"), ("3A", b"")]
         assert len(kettle.keep_connect) == 2
     assert len(errors) == 1
 
@@ -447,7 +542,7 @@ async def test_late_reply_to_unanswered_command_is_discarded(
     serve: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     """FR-LIB-009, SR-004: a late ACK never confirms a later command."""
-    kettle = FakeKettle({})
+    kettle = FakeKettle({"36": READY_60_STATUS})
     client = await _client(serve, kettle, client_timeout=0.05)
     caplog.set_level(logging.DEBUG, logger="aioappkettle")
     async with client:
@@ -465,7 +560,7 @@ async def test_late_reply_to_unanswered_command_is_discarded(
         with pytest.raises(AppKettleTimeoutError):
             await client.async_keep_warm_start(10)
         assert client.connected
-        assert kettle.requests == [("4A", b"\x0a"), ("4A", b"\x0a")]
+        assert kettle.requests == [("36", b""), ("4A", b"\x0a"), ("36", b""), ("4A", b"\x0a")]
         assert len(kettle.keep_connect) == 1
 
 

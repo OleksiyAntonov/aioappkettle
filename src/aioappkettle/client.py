@@ -26,6 +26,7 @@ from .const import (
     MAX_KEEP_WARM_MIN,
     MAX_TARGET_TEMPERATURE_C,
     MIN_KEEP_WARM_MIN,
+    MIN_KEEP_WARM_TEMPERATURE_C,
     MIN_TARGET_TEMPERATURE_C,
 )
 from .discovery import async_probe_host, parse_discovery_reply
@@ -570,9 +571,22 @@ class AppKettleClient:
         await self._async_command(Api.STOP_BOIL)
 
     async def async_keep_warm_start(self, keep_warm_min: int) -> None:
-        """Start keep-warm for 1-30 minutes (API 4A), without wake or fallback."""
+        """Check status and start keep-warm (API 4A), without wake or fallback."""
         duration = _validate_range("keep_warm_min", keep_warm_min, 1, MAX_KEEP_WARM_MIN)
         async with self._async_session((Api.START_KEEP_WARM,)) as session:
+            status = parse_status((await session.async_request(Api.GET_STATUS)).content)
+            if status.state is KettleState.STANDBY:
+                raise AppKettleCommandRejectedError(
+                    "Keep-warm is unavailable in standby",
+                    api="START_KEEP_WARM",
+                    reason="keep_warm_standby",
+                )
+            if status.temperature_c is None or status.temperature_c < MIN_KEEP_WARM_TEMPERATURE_C:
+                raise AppKettleCommandRejectedError(
+                    "Keep-warm requires a known temperature of at least 60 °C",
+                    api="START_KEEP_WARM",
+                    reason="keep_warm_temperature_required",
+                )
             await session.async_request(Api.START_KEEP_WARM, bytes([duration]))
 
     async def async_standby(self) -> None:

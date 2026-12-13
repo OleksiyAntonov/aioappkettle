@@ -28,8 +28,10 @@ Used by: [`ha-appkettle`](https://github.com/OleksiyAntonov/ha-appkettle).
 
 - Persistent TCP session with pushed status (`KettleStatus`) and serialised
   commands: boil, stop, keep-warm start, standby. Standalone
-  `async_keep_warm_start(keep_warm_min)` accepts 1–30 minutes, without
-  automatic wake or fallback; `async_stop()` stops heating or keep-warm.
+  `async_keep_warm_start(keep_warm_min)` accepts 1–30 minutes, checks status,
+  and rejects standby or unknown or sub-60 °C temperature without sending
+  4A. It does not wake the kettle or use a fallback; `async_stop()` stops
+  heating or keep-warm.
   API 4A was documented by a third party and a three-minute keep-warm cycle
   was observed on the owner's kettle. Commands are never retried or replayed.
 - The kettle's identity (IMEI) is checked in every TCP session before any

@@ -145,18 +145,25 @@ status first, refuses an off-base kettle and sends `41` unless the kettle is
 already heating or keeping warm. The final two bytes remain zero; their
 meaning is not verified by this project.
 
-For standalone `4A`, the profile accepts 1–30 minutes, sends no automatic
-wake, and uses no fallback command. A third-party report describes `4A`
+For standalone `4A`, the profile accepts 1–30 minutes. Before sending, it
+requests status in the same locked session and rejects standby, unknown
+temperature, or temperature below 60 °C. It sends no automatic wake and
+uses no fallback command. A third-party report describes `4A`
 working on one kettle after a boil, with water at least 60 °C, and being
 refused in standby. The owner confirmed 60 °C as the boundary; a standby
-test at 66 °C returned `00` for 4A `03`. The library itself does not
-enforce either condition. A three-minute 4A was acknowledged and the countdown
-observed locally. At 59 °C, another 4A was acknowledged without an observed
-transition to keep-warm. In one ready-state
+test at 66 °C returned `00` for 4A `03`. A three-minute 4A was acknowledged
+and the countdown observed locally. At 59 °C, another 4A was acknowledged
+without an observed transition to keep-warm. In one ready-state
 observation at 65 °C, the target changed
 from 80 to 65 °C; this does not establish a general target-selection rule.
 In particular, the profile does not infer a
 successful state change from a sent request or a timeout.
+API 36 replies and unsolicited status pushes cannot reliably be distinguished
+by their serials; the first matching status can satisfy the request. This
+check is not atomic with the device's execution and cannot prevent another
+controller or the device itself changing state after the reported status.
+Unknown state codes are not otherwise classified or rejected when the
+temperature is known; only the evidenced conditions above are enforced.
 
 The old `3B` and `3C` mappings appear in third-party material, but did not
 receive replies in the owner's tests and are not sent by this profile.
