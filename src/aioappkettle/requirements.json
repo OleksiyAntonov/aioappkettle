@@ -174,7 +174,7 @@
       "id": "FR-LIB-017",
       "document": "functional.md",
       "requirement": "On an explicit call the library shall send one Across API 33 request with empty content and return either the unmodified response content including its acknowledgement or the decoded Wi-Fi network name, MCU firmware version and reported nominal power in watts. It shall reject a negative or empty acknowledgement and truncated or invalid encoded fields, use the existing identity-checked session and never log the reply content. The Wi-Fi version and other unknown fields shall remain uninterpreted; reported nominal power is not a live measurement.",
-      "status": "Verified (live decoded read via Home Assistant, 2026-12-13)",
+      "status": "Verified",
       "sources": [
         "STK-001",
         "STK-004"
@@ -195,7 +195,7 @@
       "id": "FR-LIB-019",
       "document": "functional.md",
       "requirement": "Discovery shall decode UTF-8 and expose the literal `AP_ssid` as `KettleInfo.name`, without adding/removing `AK_`; absent, blank or non-string names shall be `None`, and existing names above the write limit shall remain readable. `async_set_name(name)` shall validate non-empty printable text without edge whitespace and 1–32 UTF-8 bytes before network I/O, without truncation. It shall send API 45 once with prefix `0100`, content `04`, the byte length and literal bytes, on the identity-checked serialized session. A matching API/serial `C8` and one exact identity-checked discovery read-back after a one-second settling interval shall be required; failures shall raise library exceptions, never retry or restore. Name contents shall be excluded from debug logs and protocol events. The limit is application policy, not the firmware maximum.",
-      "status": "Verified (owner-run HA rename and read-back 2026-12-13)",
+      "status": "Verified",
       "sources": [
         "STK-001",
         "STK-002",

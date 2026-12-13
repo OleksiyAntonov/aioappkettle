@@ -5,6 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # Contributing
 
+Participation in this project is governed by the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Setup
 
 Requires [uv](https://docs.astral.sh/uv/), Python 3.14.2 or newer and

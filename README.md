@@ -145,7 +145,8 @@ for sources and observed behavior. No code was copied from these projects.
   and [traceability](https://oleksiyantonov.github.io/aioappkettle/requirements/traceability.html)
 - [Versioning](https://oleksiyantonov.github.io/aioappkettle/versioning.html)
   and [changelog](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CHANGELOG.md)
-- [Contributing](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CONTRIBUTING.md)
+- [Contributing](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CONTRIBUTING.md),
+  [code of conduct](https://github.com/OleksiyAntonov/aioappkettle/blob/main/CODE_OF_CONDUCT.md)
   and [security policy](https://github.com/OleksiyAntonov/aioappkettle/blob/main/SECURITY.md)
 
 ## License
