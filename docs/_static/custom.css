@@ -20,6 +20,14 @@
   }
 }
 
+/* Furo shows the page table of contents beside the content from 82em; keep it readable next to wide tables. */
+@media (min-width: 82.01em) {
+  .toc-drawer {
+    flex-shrink: 0;
+    min-width: 70px;
+  }
+}
+
 /* Requirement IDs (docs/_ext/reqlinks.py) never wrap; linked rows are highlighted. */
 .req-id {
   white-space: nowrap;

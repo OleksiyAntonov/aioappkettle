@@ -98,8 +98,9 @@ asyncio.run(main())
 The kettle accepts a single TCP client: disconnect other controllers before
 using the library.
 Discovery replies are broadcast by the kettle, so they arrive only within its
-broadcast domain. Enable the `aioappkettle` logger at debug level for
-troubleshooting; remove your IMEI and addresses before sharing logs.
+broadcast domain (see [Network requirements](#network-requirements)).
+Enable the `aioappkettle` logger at debug level for troubleshooting;
+remove your IMEI and addresses before sharing logs.
 
 Reading or verifying a kettle name also requires discovery replies to reach
 the controlling host. A name write needs one read-back after a one-second
@@ -107,6 +108,26 @@ settling interval, under the same client lock. If acknowledgement or read-back
 fails, the write may already have taken effect: read fresh discovery before
 deciding on another explicit change. The library never retries or restores
 the name. Names are excluded from library debug logs and protocol events.
+
+## Network requirements
+
+The library can be embedded in different products; whichever host runs it is
+the *caller*. Discovery-based functions are supported only when the caller is
+in the same network segment (IPv4 subnet, broadcast domain) as the kettle.
+TCP functions also work across routed segments.
+
+| Port | Protocol | Direction | Used by | Across routed segments |
+| --- | --- | --- | --- | --- |
+| 6002 | TCP | Caller → kettle, return traffic allowed (stateful) | `async_read_imei`, `async_connect`, status, commands, `async_get_device_info` (API 33), the API 45 write of `async_set_name` | Yes, with a firewall rule |
+| 15103 | UDP | Caller → kettle probe; the kettle replies with a **broadcast** to port 15103 of its own subnet | `async_discover`, `async_probe_host`, `async_get_info`, the read-back of `async_set_name` | No; only from the kettle's segment or through a UDP broadcast relay |
+
+The kettle replies to a unicast probe with a broadcast too, so a unicast UDP
+firewall rule is not enough. When the kettle is in another segment,
+`async_set_name` may apply the name but always fails its read-back: products
+should check that the caller has an address in the kettle's subnet before
+offering discovery, naming or calibration. The kettle never needs to open a
+connection to the caller or to the internet; allow nothing in that direction.
+No UDP broadcast relay has been tested.
 
 ## Network isolation
 

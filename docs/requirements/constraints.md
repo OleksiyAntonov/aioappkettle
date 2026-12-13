@@ -28,6 +28,17 @@ SPDX-License-Identifier: Apache-2.0
   such broadcasts, so discovery and the unicast probe only work when the
   caller is in the kettle's broadcast domain (same VLAN), unless a UDP
   broadcast relay or proxy forwards the reply. No such relay has been
-  tested.
+  tested. See [Network segments](#network-segments).
 - Requirements marked Open depend on the open points listed in the
   [design](../design.md#open-points).
+
+## Network segments
+
+The library can be used by different products; each product must make sure
+that the caller is in the kettle's segment before it relies on discovery.
+
+| Operation | Transport | Same segment as the caller required |
+| --- | --- | --- |
+| `async_discover`, `async_probe_host`, `async_get_info` | UDP 15103 probe, broadcast reply | Yes |
+| `async_set_name` | TCP 6002 write (API 45), then UDP read-back | Yes (the write alone can be applied without verification) |
+| `async_read_imei`, `async_connect`, status, commands, `async_get_device_info` | TCP 6002, initiated by the caller | No; a firewall must allow the caller → kettle connection and return traffic |
