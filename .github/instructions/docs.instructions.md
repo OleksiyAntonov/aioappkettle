@@ -27,7 +27,7 @@ SPDX-License-Identifier: Apache-2.0
 - Set a requirement to `Verified` only when its tests pass and every part
   that can be exercised safely has been confirmed on the owner's kettle;
   record the evidence, test-only parts and pending checks in the live
-  verification record of `docs/design.md`. Otherwise keep `Implemented`
+  verification record `docs/live-verification.md`. Otherwise keep `Implemented`
   and name the missing live checks in brackets. Every requirement must be
   `Verified` before a public release. Never send commands to a kettle to
   obtain evidence; the owner performs live checks.

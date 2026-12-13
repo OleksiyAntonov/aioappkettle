@@ -40,3 +40,9 @@
 tr:target {
   background-color: var(--color-highlighted-background);
 }
+
+/* Open point IDs in the design keep a readable first column. */
+#open-points table th:first-child,
+#open-points table td:first-child {
+  min-width: 70px;
+}

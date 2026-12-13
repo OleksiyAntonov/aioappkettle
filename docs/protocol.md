@@ -380,5 +380,5 @@ protocol values or names.
 - [AppKettle Revival protocol](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md):
   third-party report for `4A` and the never-send warnings for `35` and `47`;
   the project also cites the preceding reference.
-- [Design and live verification](design.md): project observations, detailed
-  evidence and open questions.
+- [Design](design.md) and [live verification](live-verification.md):
+  project observations, detailed evidence and open questions.

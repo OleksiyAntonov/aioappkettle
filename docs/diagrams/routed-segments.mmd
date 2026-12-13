@@ -1,0 +1,23 @@
+%% SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+%% SPDX-License-Identifier: Apache-2.0
+flowchart LR
+    subgraph CALLER["Caller segment - 192.0.2.0/24"]
+        APP["Application"]
+        CL["aioappkettle<br/>AppKettleClient"]
+        DI["aioappkettle<br/>discovery"]
+        APP --> CL
+        APP --> DI
+    end
+    FW["Router / firewall<br/>TCP 6002 + return traffic allowed"]
+    subgraph IOT["Isolated kettle segment - 198.51.100.0/24"]
+        K["AppKettle kettle"]
+        B["UDP 15103 broadcast reply<br/>Stays in kettle subnet"]
+        K -.-> B
+    end
+    CL -->|"Caller-initiated TCP 6002"| FW
+    FW -->|"TCP 6002"| K
+    K -->|"Status / replies on same TCP session"| FW
+    FW -->|"Established TCP traffic"| CL
+    DI -. "UDP 15103 probe, if allowed" .-> FW
+    FW -. "Unicast probe" .-> K
+    B -- "Broadcast not routed" --x FW

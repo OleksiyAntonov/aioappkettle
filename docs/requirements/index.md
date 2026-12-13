@@ -93,7 +93,7 @@ that can be exercised safely on the owner's kettle has been confirmed there.
 Parts that cannot be triggered safely or on purpose (for example a negative
 acknowledgement, a foreign IMEI or serial number wrap-around) are verified
 by tests only and named as such. The evidence is recorded in the
-[live verification record](../design.md#live-verification-record). Until
+[live verification record](../live-verification.md). Until
 then the status stays `Implemented`, with the missing live checks in
 brackets. Every requirement is Verified before a public release.
 

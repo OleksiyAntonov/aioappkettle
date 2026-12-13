@@ -20,6 +20,7 @@ the README "Used by" line.
 | `tests/` | Library tests (loopback servers, mocked UDP); `tests/scripts/` tests the tooling. |
 | `docs/requirements/` | Library requirements (overview in `index.md`). |
 | `docs/design.md` | Protocol, architecture and detailed design. |
+| `docs/live-verification.md` | Owner-run live verification record per requirement. |
 | `docs/conf.py`, `docs/index.md` | Sphinx documentation site (MyST Markdown). |
 | `.github/workflows/` | CI, docs (GitHub Pages) and release (PyPI). |
 
