@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Oleksiy Antonov
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for the Across layer (FR-LIB-003, FR-LIB-004)."""
+"""Tests for the Across layer (FR-LIB-003, FR-LIB-004, FR-LIB-014 to FR-LIB-016)."""
 
 from __future__ import annotations
 
 import pytest
 
-from aioappkettle import AppKettleProtocolError, KettleState
+from aioappkettle import AppKettleNotSupportedError, AppKettleProtocolError, KettleState
 from aioappkettle.across import Api, build_across, checksum, parse_across, parse_status
 
 
@@ -30,6 +30,20 @@ def test_round_trip_with_stuffing() -> None:
 def test_serial_range() -> None:
     with pytest.raises(ValueError, match="serial"):
         build_across(Api.STOP_BOIL, 0)
+
+
+@pytest.mark.parametrize("api", ["35", "47", "0x35", "0X47", "0035", " 47 "])
+@pytest.mark.parametrize("content", [b"", b"\x00\x01"])
+def test_forbidden_commands_cannot_be_encoded(api: str, content: bytes) -> None:
+    with pytest.raises(AppKettleNotSupportedError, match="forbidden"):
+        build_across(api, 1, content)
+
+
+@pytest.mark.parametrize("api", ["3E", "3F", "46", "52", "53", "0x3e", "003f", " 46 "])
+@pytest.mark.parametrize("content", [b"", b"\x00\x01"])
+def test_avoided_commands_cannot_be_encoded(api: str, content: bytes) -> None:
+    with pytest.raises(AppKettleNotSupportedError, match="unsupported"):
+        build_across(api, 1, content)
 
 
 @pytest.mark.parametrize(

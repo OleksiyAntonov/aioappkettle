@@ -3,10 +3,12 @@
 """Generate the requirements traceability matrix and manifest.
 
 The matrix in ``docs/requirements/traceability.md`` is derived from the
-requirement tables, their ``Owner`` and ``Source`` columns and the
+requirement tables, their ``Source`` column and the
 ``Traceability`` section of every requirements document. The same data is
 written to ``src/aioappkettle/requirements.json``, which ships in the
-package so that consumers can trace library requirements. Stakeholder needs
+package so that consumers can trace library requirements. Ownership is
+fixed to Library by repository scope, not repeated in Markdown tables.
+Stakeholder needs
 (``STK``) are owned by the system repository and are cited, not
 validated. Run with ``--check`` to fail when the committed matrix or
 manifest is stale or the traceability data is inconsistent.
@@ -76,7 +78,6 @@ class Requirement:
     document: str
     title: str
     statement: str
-    owner: str
     status: str
     sources: list[str] = field(default_factory=list)
     design: list[str] = field(default_factory=list)
@@ -139,11 +140,12 @@ def _read_requirements(
                 continue
             if header[0] != "ID" or "Status" not in header:
                 continue
-            if "Owner" not in header:
-                raise TraceabilityError(f"{file_name}: requirement table requires an Owner column")
+            if "Owner" in header:
+                raise TraceabilityError(
+                    f"{file_name}: requirement table must not have an Owner column"
+                )
             text_col = header.index("Requirement") if "Requirement" in header else 1
             status_col = header.index("Status")
-            owner_col = header.index("Owner")
             source_col = header.index("Source") if "Source" in header else None
             for row in rows:
                 req_id = row[0]
@@ -151,12 +153,9 @@ def _read_requirements(
                     raise TraceabilityError(f"{file_name}: invalid ID {req_id!r}")
                 if req_id in requirements:
                     raise TraceabilityError(f"{file_name}: duplicate ID {req_id}")
-                owner = row[owner_col]
-                if owner != OWNER:
-                    raise TraceabilityError(f"{file_name}: {req_id} must be owned by {OWNER}")
                 sources = _STK_RE.findall(row[source_col]) if source_col is not None else []
                 requirements[req_id] = Requirement(
-                    req_id, file_name, title, row[text_col], owner, row[status_col], sources
+                    req_id, file_name, title, row[text_col], row[status_col], sources
                 )
     return requirements, traces
 
@@ -230,13 +229,13 @@ def render(requirements: dict[str, Requirement]) -> str:
 
     lines += ["", "## Requirements to design and verification", ""]
     lines += [
-        "| Requirement | Document | Source | Owner | Status | Design element | Verification |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Requirement | Document | Source | Status | Design element | Verification |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     for req in ordered:
         source = ", ".join(req.sources) or "—"
         lines.append(
-            f"| {req.req_id} | [{req.title}]({req.document}) | {source} | {req.owner} "
+            f"| {req.req_id} | [{req.title}]({req.document}) | {source} "
             f"| {req.status} | {_join(req.design)} | {_join(req.verification)} |"
         )
     return "\n".join(lines) + "\n"
@@ -254,7 +253,7 @@ def render_manifest(requirements: dict[str, Requirement]) -> str:
                 "requirement": req.statement,
                 "status": req.status,
                 "sources": req.sources,
-                "owner": req.owner,
+                "owner": OWNER,
             }
             for req in sorted(requirements.values(), key=_sort_key)
         ],

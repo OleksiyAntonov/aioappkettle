@@ -141,6 +141,36 @@
       "owner": "Library"
     },
     {
+      "id": "FR-LIB-014",
+      "document": "functional.md",
+      "requirement": "The library shall never transmit API 47 (start MCU firmware update). When its public Across request encoder receives this numeric API code, regardless of hexadecimal spelling or payload, it shall raise `AppKettleNotSupportedError` without producing a packet; no override shall be provided.",
+      "status": "Verified",
+      "sources": [
+        "STK-004"
+      ],
+      "owner": "Library"
+    },
+    {
+      "id": "FR-LIB-015",
+      "document": "functional.md",
+      "requirement": "The library shall never transmit API 35 (write unique code / serial number). When its public Across request encoder receives this numeric API code, regardless of hexadecimal spelling or payload, it shall raise `AppKettleNotSupportedError` without producing a packet; no override shall be provided.",
+      "status": "Verified",
+      "sources": [
+        "STK-004"
+      ],
+      "owner": "Library"
+    },
+    {
+      "id": "FR-LIB-016",
+      "document": "functional.md",
+      "requirement": "The library shall exclude APIs 46, 3F, 52, 53 and 3E from transmitted requests. When its public Across request encoder receives any of these numeric codes, regardless of hexadecimal spelling or payload, it shall raise `AppKettleNotSupportedError` without producing a packet; no override or re-pairing exception shall be provided.",
+      "status": "Verified",
+      "sources": [
+        "STK-004"
+      ],
+      "owner": "Library"
+    },
+    {
       "id": "NFR-PERF-002",
       "document": "non-functional.md",
       "requirement": "Connection handshakes and request sequences shall default to a 10 s timeout; a persistent reader shall default to 45 s without valid status before expiring. Both timeouts shall be configurable.",

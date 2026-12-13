@@ -22,7 +22,7 @@ from enum import StrEnum
 import math
 from typing import Final
 
-from .exceptions import AppKettleProtocolError
+from .exceptions import AppKettleNotSupportedError, AppKettleProtocolError
 from .models import KettleState, KettleStatus
 
 HEAD: Final = 0xAA
@@ -94,7 +94,16 @@ def build_across(api: str, serial: int, content: bytes = b"") -> str:
     """Encode one request as uppercase hexadecimal text for ``data2``."""
     if not 1 <= serial <= 0xFF:  # noqa: PLR2004
         raise ValueError("serial must be between 1 and 255")
-    message = PREFIX_OPERATIONAL + MESSAGE_ID + bytes([serial, int(api, 16)]) + RETAIN + content
+    api_code = int(api, 16)
+    if api_code in (0x35, 0x47):
+        raise AppKettleNotSupportedError(
+            f"API {api_code:02X} is forbidden: firmware update or device identity write"
+        )
+    if api_code in (0x3E, 0x3F, 0x46, 0x52, 0x53):
+        raise AppKettleNotSupportedError(
+            f"API {api_code:02X} is unsupported: Wi-Fi configuration or unknown operation"
+        )
+    message = PREFIX_OPERATIONAL + MESSAGE_ID + bytes([serial, api_code]) + RETAIN + content
     stuffed = _stuff((len(message) + 1).to_bytes(2, "big") + message)
     frame = bytes([HEAD]) + stuffed + _stuff(bytes([checksum(stuffed)]))
     return frame.hex().upper()

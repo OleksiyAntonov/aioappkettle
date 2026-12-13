@@ -52,7 +52,7 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
    (see `docs/versioning.md`).
 3. **Requirements traceability.** Reference requirement IDs (for example
    `FR-LIB-004`) in docstrings and tests. This repository owns `FR-LIB-*` and
-   `NFR-PERF-002` (Owner `Library`); stakeholder needs (`STK`) and safety
+   `NFR-PERF-002`; stakeholder needs (`STK`) and safety
    requirements (`SR`) are owned by the system repository and are only
    cited here (`Source` column, safety-constraint mapping). When behaviour
    changes, update the requirement document (including its Traceability
@@ -66,6 +66,15 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
    - Never send bytes for an unverified protocol layer; raise
      `AppKettleNotSupportedError` instead. Never implement Wi-Fi,
      configuration or firmware APIs.
+   - Never encode or transmit API `47` (MCU firmware update) or `35`
+     (device identity write). `build_across` must reject both numeric
+     codes with `AppKettleNotSupportedError`, without an override;
+     verification is local-only, never a live kettle experiment
+     (FR-LIB-014, FR-LIB-015).
+   - Exclude APIs `46`, `3F`, `52`, `53` and `3E` from request encoding
+     and transmission with `AppKettleNotSupportedError`, without an
+     override or external re-pairing exception (FR-LIB-016). Do not
+     implement or infer a factory-reset operation from these codes.
    - Never retry or replay non-idempotent commands; stop has no state
      precondition.
    - Check the kettle's IMEI in every TCP session before any Across request.
@@ -82,6 +91,12 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
 7. **Git.** Never commit, tag or push autonomously.
 8. **Lint rules.** When adding or changing a lint/CI rule, update this file
    in the same change with the resulting permanent requirement.
+   Library requirement tables MUST omit the Owner column; ownership is
+   implicit from repository scope. The generated Markdown traceability
+   matrix MUST also omit Owner. The packaged JSON manifest MUST retain
+   `owner: Library` for every requirement for consumer compatibility.
+   Traceability validation rejects an Owner column in source tables and
+   continues to reject foreign requirement IDs.
 9. **Changelog.** Until the first release is published, keep *Unreleased*
    in `CHANGELOG.md` empty and add no entries. Afterwards, add user-visible
    changes under *Unreleased*.

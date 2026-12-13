@@ -20,9 +20,9 @@ NFR-MNT, NFR-LEG and NFR-DOC and are not repeated here.
 
 ## Performance
 
-| ID | Requirement | Prio | Verif. | Status | Source | Owner |
-| --- | --- | --- | --- | --- | --- | --- |
-| NFR-PERF-002 | Connection handshakes and request sequences shall default to a 10 s timeout; a persistent reader shall default to 45 s without valid status before expiring. Both timeouts shall be configurable. | Must | T | Verified | STK-001, STK-003 | Library |
+| ID | Requirement | Prio | Verif. | Status | Source |
+| --- | --- | --- | --- | --- | --- |
+| NFR-PERF-002 | Connection handshakes and request sequences shall default to a 10 s timeout; a persistent reader shall default to 45 s without valid status before expiring. Both timeouts shall be configurable. | High | T | Verified | STK-001, STK-003 |
 
 ## Traceability
 

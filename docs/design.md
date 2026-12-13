@@ -279,6 +279,18 @@ exposes the IP address of the current persistent session.
 
 ## 6. Error handling
 
+**Never-send policy (FR-LIB-014, FR-LIB-015).** `build_across` checks the
+numeric API code before encoding and raises `AppKettleNotSupportedError`
+for `35` and `47`, without an override. They are absent from `Api` and all
+client operations. This implements the
+[reference warning](unsupported-commands.md#never-send) independently of
+kettle state. Reply parsing remains unchanged. Raw JSON framing cannot
+prevent consumers from manually constructing their own protocol packets.
+FR-LIB-016 additionally excludes `46`, `3F`, `52`, `53` and `3E` at the same
+encoder boundary. The external re-pairing exception for `3E` is not supported.
+No factory-reset operation is implemented; see
+[source and scope](unsupported-commands.md#also-avoid).
+
 | Exception | Raised when |
 | --- | --- |
 | `AppKettleError` | Base class of all library errors. |
@@ -372,6 +384,9 @@ to ready with a reported duration of 3 minutes. The owner later confirmed
 | FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection; request timeout keeps the session and a queued stop is sent and acknowledged on it | Malformed status, 45 s watchdog, no command replay, release on exit, late reply discarded | — |
 | FR-LIB-010 | Setup by DNS name; wrong DNS name and IP address rejected on reconfiguration | IPv6, URLs and invalid IPv4 rejected; resolution at every connection | — |
 | FR-LIB-011 | Real IMEI in the kettle's TCP frames (shown as serial number) | Missing or foreign IMEI, later frame with another IMEI | — |
+| FR-LIB-014 | Not applicable: dangerous command must never be sent | Encoder rejects API 47, alternative hex spellings and arbitrary payloads; inspection confirms no client operation or override | None; no live test permitted |
+| FR-LIB-015 | Not applicable: dangerous command must never be sent | Encoder rejects API 35, alternative hex spellings and arbitrary payloads; inspection confirms no client operation or override | None; no live test permitted |
+| FR-LIB-016 | Not applicable: unsupported operations are excluded | Encoder rejects 46, 3F, 52, 53 and 3E, alternative hex spellings and arbitrary payloads; no client operation, override or re-pairing exception | None; local-only verification |
 | NFR-PERF-002 | — | 10 s request timeout, 45 s reader expiry | — |
 
 ## Open points

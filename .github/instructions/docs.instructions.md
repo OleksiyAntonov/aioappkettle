@@ -16,8 +16,14 @@ SPDX-License-Identifier: Apache-2.0
   cited here only as sources (`Source` column) or in the safety-constraint
   mapping, never redefined.
 - Every requirement lists ID, statement, rationale, priority, verification
-  method, status, source and owner (`Library`), and appears in the
+  method, status and source, and appears in the
   Traceability section of its document.
+  Ownership is implicit from repository scope; requirement tables and the
+  generated Markdown matrix omit Owner. The JSON manifest retains
+  `owner: Library` for consumers.
+- Prio values are Critical, High, Medium or Low. FR-LIB-014..016 are Critical;
+  former Must/Should/Could values map to High/Medium/Low respectively.
+  Rationale columns use a 70px minimum width and otherwise auto-size.
 - Set a requirement to `Verified` only when its tests pass and every part
   that can be exercised safely has been confirmed on the owner's kettle;
   record the evidence, test-only parts and pending checks in the live

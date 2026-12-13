@@ -25,6 +25,10 @@
   white-space: nowrap;
 }
 
+.rationale-cell {
+  min-width: 70px;
+}
+
 tr:target {
   background-color: var(--color-highlighted-background);
 }

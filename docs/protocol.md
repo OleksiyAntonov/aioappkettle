@@ -250,6 +250,23 @@ uncertain. Inspect subsequent status and physical indicators instead. A
 negative acknowledgement is reported rather than silently treated as success.
 Other commands, including Wi-Fi, configuration and firmware operations, are
 outside the profile; see [unsupported commands](unsupported-commands.md).
+API `47` (start MCU firmware update) and API `35` (write unique code /
+serial number) MUST NOT be transmitted (FR-LIB-014, FR-LIB-015).
+The public Across encoder rejects them with `AppKettleNotSupportedError`
+before producing a packet, without an override. The
+[reference's NEVER SEND warning](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md#never-send)
+reports risks of an unusable kettle and changed device identity respectively.
+These consequences and the current update-service availability have not
+been independently verified; no live tests of these commands are permitted.
+APIs `46` (reported as set Wi-Fi mode, meaning unknown), `3F`, `52`, `53`
+(purpose unknown), and `3E` MUST NOT be transmitted by this library
+(FR-LIB-016). The public encoder rejects them with
+`AppKettleNotSupportedError`; the reference's last-resort `3E` re-pairing
+exception is outside the supported profile and is not implemented.
+See [also-avoid commands](unsupported-commands.md#also-avoid) for sources.
+The reference states that no factory-reset command exists; this project
+has not independently established that for all firmware and implements
+no factory-reset operation.
 
 Diagnostic logs can contain network addresses and device identifiers. Remove
 them before sharing. Examples in this document do not contain real device
@@ -268,6 +285,7 @@ protocol values or names.
 - [Michael-Hutchinson/appkettle](https://github.com/Michael-Hutchinson/appkettle):
   independent public protocol implementation.
 - [AppKettle Revival protocol](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md):
-  third-party report for `4A`; the project also cites the preceding reference.
+  third-party report for `4A` and the never-send warnings for `35` and `47`;
+  the project also cites the preceding reference.
 - [Design and live verification](design.md): project observations, detailed
   evidence and open questions.

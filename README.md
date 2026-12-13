@@ -42,6 +42,10 @@ Used by: [`ha-appkettle`](https://github.com/OleksiyAntonov/ha-appkettle).
   user-measured points.
 - Wi-Fi, configuration and firmware requests are not implemented
   ([unsupported commands](https://oleksiyantonov.github.io/aioappkettle/unsupported-commands.html)).
+  The Across encoder explicitly refuses MCU update (`47`) and device
+  identity write (`35`) requests, with no override.
+  It also rejects `46`, `3F`, `52`, `53` and `3E`; the external last-resort
+  re-pairing procedure is not implemented. No factory-reset operation is provided.
 
 ## Installation
 

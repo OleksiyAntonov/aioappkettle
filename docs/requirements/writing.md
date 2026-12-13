@@ -34,12 +34,12 @@ Check each requirement row before committing it:
 | Feasible | Can it be met with the kettle's known behaviour ([constraints](constraints.md))? Otherwise mark it `Open` and link the open point. |
 | Complete | Does it name the trigger, the condition and the expected response, including the error case where one exists? |
 | Consistent | Does it contradict another requirement, the design or a system requirement? |
-| Correctly owned | Is it a library component requirement (`Owner` `Library`)? System-level needs and requirements belong to the system repository. |
+| Correctly owned | Is it a library component requirement within this repository's scope? System-level needs and requirements belong to the system repository; do not add an Owner column. |
 | Traceable | Has it a new, never reused ID, a Traceability row with design element and verification, and an updated matrix and manifest (`make traceability`)? |
 
 Use **shall** for a mandatory requirement, **should** only for a
 recommendation, and plain present tense for facts and constraints. Priority
-(Must, Should, Could) is recorded in its own column, not in the wording.
+(Critical, High, Medium, Low) is recorded in its own column, not in the wording.
 
 ## Sentence templates (EARS)
 

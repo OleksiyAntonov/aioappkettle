@@ -42,6 +42,17 @@ def _collect(app: Sphinx, doctree: nodes.document) -> None:
     for table in doctree.findall(nodes.table):
         if _first_header_text(table) != "ID":
             continue
+        for thead in table.findall(nodes.thead):
+            for row in thead.findall(nodes.row):
+                headers = [child.astext().strip() for child in row.children]
+                if "Rationale" in headers:
+                    index = headers.index("Rationale")
+                    for table_row in table.findall(nodes.row):
+                        entries = [
+                            child for child in table_row.children if isinstance(child, nodes.entry)
+                        ]
+                        if index < len(entries):
+                            entries[index]["classes"].append("rationale-cell")
         for tbody in table.findall(nodes.tbody):
             for row in tbody.findall(nodes.row):
                 entries = [child for child in row.children if isinstance(child, nodes.entry)]
