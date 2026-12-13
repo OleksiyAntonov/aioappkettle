@@ -123,7 +123,7 @@
       "id": "FR-LIB-012",
       "document": "functional.md",
       "requirement": "The public client operations shall send only `KeepConnect`, discovery probes and Across APIs 33, 36, 39, 3A, 41, 42, 45 and 4A. API 33 shall be sent only on an explicit library call; API 45 only by an explicit name change (FR-LIB-019). Apart from that literal name setting, they shall not send Wi-Fi scanning or pairing, credentials, configuration, schedule, heartbeat or firmware requests, nor smart-config packets on UDP 15100. The public Across encoder shall enforce the API allowlist (FR-LIB-020).",
-      "status": "Implemented",
+      "status": "Verified",
       "sources": [
         "STK-004"
       ],
@@ -133,7 +133,7 @@
       "id": "FR-LIB-013",
       "document": "functional.md",
       "requirement": "The client shall use the configured kettle address for TCP and unicast probes, and discovery shall use its selected broadcast address; the library shall not automatically contact a built-in cloud endpoint. DNS names use the host's resolver. Configured destinations are not checked for local scope; the library shall not claim to validate or enforce network isolation or control the kettle's own traffic.",
-      "status": "Implemented",
+      "status": "Verified",
       "sources": [
         "STK-003",
         "STK-007"

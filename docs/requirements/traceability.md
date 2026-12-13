@@ -23,9 +23,9 @@ system repository ([ownership](index.md#ownership)).
 
 | Document | Requirements | Verified | Implemented | Open | Other |
 | --- | --- | --- | --- | --- | --- |
-| [Functional](functional.md) | 20 | 16 | 4 | 0 | 0 |
+| [Functional](functional.md) | 20 | 18 | 2 | 0 | 0 |
 | [Non-functional](non-functional.md) | 1 | 1 | 0 | 0 | 0 |
-| **Total** | **21** | **17** | **4** | **0** | **0** |
+| **Total** | **21** | **19** | **2** | **0** | **0** |
 
 ## Stakeholder needs cited
 
@@ -53,8 +53,8 @@ system repository ([ownership](index.md#ownership)).
 | FR-LIB-009 | [Functional](functional.md) | STK-001, STK-003, STK-004 | Verified | `_PushSession`, `async_connect`, `async_disconnect`, `connected` | `tests/test_client.py::test_persistent_push_and_commands_share_one_connection`, `tests/test_client.py::test_persistent_off_base_and_reconnect`, `tests/test_client.py::test_persistent_command_timeout_keeps_session`, `tests/test_client.py::test_late_reply_to_unanswered_command_is_discarded`, `tests/test_client.py::test_persistent_silence_times_out` |
 | FR-LIB-010 | [Functional](functional.md) | STK-003, STK-005 | Verified | `aioappkettle/address.py` (`normalize_host`), `_async_resolve_ipv4`, `async_probe_host`, `AppKettleClient.remote_address` | `tests/test_address.py`, `tests/test_discovery.py::test_probe_host_resolves_dns_name`, `tests/test_discovery.py::test_probe_host_unresolvable_name`, `tests/test_client.py::test_persistent_off_base_and_reconnect` |
 | FR-LIB-011 | [Functional](functional.md) | STK-004, STK-005 | Verified | `_Session._check_identity`, `_Session.async_ready`, `AppKettleClient.async_read_imei`, `AppKettleIdentityError` | `tests/test_client.py::test_read_imei_sends_only_keep_connect`, `tests/test_client.py::test_read_imei_without_identity`, `tests/test_client.py::test_read_imei_reuses_persistent_session`, `tests/test_client.py::test_other_kettle_is_never_controlled`, `tests/test_client.py::test_push_from_other_kettle_disconnects` |
-| FR-LIB-012 | [Functional](functional.md) | STK-004 | Implemented | `Api`, `AppKettleClient`, `discovery.py`, [unsupported commands](../unsupported-commands.md) | Inspection, `tests/test_client.py::test_device_info_raw`, `tests/test_client.py::test_simple_commands`, `tests/test_client.py::test_keep_warm_start_sends_duration_only`, `tests/test_discovery.py::test_async_discover_sends_probe_and_closes` |
-| FR-LIB-013 | [Functional](functional.md) | STK-003, STK-007 | Implemented | `AppKettleClient`, `discovery.py`, `address.py` | Inspection, `tests/test_discovery.py::test_probe_host_unicast_from_discovery_port`, `tests/test_discovery.py::test_probe_host_resolves_dns_name` |
+| FR-LIB-012 | [Functional](functional.md) | STK-004 | Verified | `Api`, `AppKettleClient`, `discovery.py`, [unsupported commands](../unsupported-commands.md) | Inspection, `tests/test_client.py::test_device_info_raw`, `tests/test_client.py::test_simple_commands`, `tests/test_client.py::test_keep_warm_start_sends_duration_only`, `tests/test_discovery.py::test_async_discover_sends_probe_and_closes` |
+| FR-LIB-013 | [Functional](functional.md) | STK-003, STK-007 | Verified | `AppKettleClient`, `discovery.py`, `address.py` | Inspection, `tests/test_discovery.py::test_probe_host_unicast_from_discovery_port`, `tests/test_discovery.py::test_probe_host_resolves_dns_name` |
 | FR-LIB-014 | [Functional](functional.md) | STK-004 | Verified | `build_across`, `Api`, [never-send commands](../unsupported-commands.md#never-send) | Inspection, `tests/test_across.py::test_forbidden_commands_cannot_be_encoded` |
 | FR-LIB-015 | [Functional](functional.md) | STK-004 | Verified | `build_across`, `Api`, [never-send commands](../unsupported-commands.md#never-send) | Inspection, `tests/test_across.py::test_forbidden_commands_cannot_be_encoded` |
 | FR-LIB-016 | [Functional](functional.md) | STK-004 | Verified | `build_across`, `Api`, [avoided commands](../unsupported-commands.md#also-avoid) | Inspection, `tests/test_across.py::test_avoided_commands_cannot_be_encoded` |
