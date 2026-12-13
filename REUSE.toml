@@ -6,6 +6,7 @@ version = 1
 path = [
   "**/*.json",
   "src/aioappkettle/py.typed",
+  "docs/_static/appkettle-pypi-readme-banner-1200x600.png",
   "uv.lock",
   "NOTICE",
 ]

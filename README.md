@@ -5,6 +5,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # aioappkettle
 
+![AppKettle Python library](https://raw.githubusercontent.com/OleksiyAntonov/aioappkettle/main/docs/_static/appkettle-pypi-readme-banner-1200x600.png)
+
 [![CI](https://github.com/OleksiyAntonov/aioappkettle/actions/workflows/ci.yml/badge.svg)](https://github.com/OleksiyAntonov/aioappkettle/actions/workflows/ci.yml)
 
 > [!IMPORTANT]
