@@ -85,7 +85,7 @@ between repositories.
 Priorities express importance, independently of the normative **shall** wording:
 Critical applies to the explicit prohibited-command requirements FR-LIB-014..016;
 High replaces Must, Medium replaces Should, and Low replaces Could.
-Rationale columns use a 70px minimum width and otherwise auto-size.
+Rationale columns use a 100px minimum width and otherwise auto-size.
 
 A requirement is **Verified** when its listed tests pass and every part
 that can be exercised safely on the owner's kettle has been confirmed there.

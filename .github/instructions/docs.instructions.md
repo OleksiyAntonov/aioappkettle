@@ -23,7 +23,7 @@ SPDX-License-Identifier: Apache-2.0
   `owner: Library` for consumers.
 - Prio values are Critical, High, Medium or Low. FR-LIB-014..016 are Critical;
   former Must/Should/Could values map to High/Medium/Low respectively.
-  Rationale columns use a 70px minimum width and otherwise auto-size.
+  Rationale columns use a 100px minimum width and otherwise auto-size.
 - Set a requirement to `Verified` only when its tests pass and every part
   that can be exercised safely has been confirmed on the owner's kettle;
   record the evidence, test-only parts and pending checks in the live
