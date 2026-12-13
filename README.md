@@ -30,8 +30,8 @@ Used by: [`ha-appkettle`](https://github.com/OleksiyAntonov/ha-appkettle).
   commands: boil, stop, keep-warm start, standby. Standalone
   `async_keep_warm_start(keep_warm_min)` accepts 1–30 minutes, without
   automatic wake or fallback; `async_stop()` stops heating or keep-warm.
-  API 4A is supported by a third-party source only and has not been tested
-  on the owner's kettle. Commands are never retried or replayed.
+  API 4A was documented by a third party and a three-minute keep-warm cycle
+  was observed on the owner's kettle. Commands are never retried or replayed.
 - The kettle's identity (IMEI) is checked in every TCP session before any
   request; another device is never controlled.
 - UDP discovery (`async_discover`) and unicast probe (`async_probe_host`)
@@ -80,6 +80,15 @@ using the library.
 Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain. Enable the `aioappkettle` logger at debug level for
 troubleshooting; remove your IMEI and addresses before sharing logs.
+
+## Protocol references
+
+The library's protocol implementation used public documentation from
+[Michael-Hutchinson/appkettle](https://github.com/Michael-Hutchinson/appkettle)
+and, for API 4A,
+[AppKettle Revival](https://github.com/narthexfire/appkettle-revival/).
+See the [protocol specification](https://oleksiyantonov.github.io/aioappkettle/protocol.html)
+for sources and observed behavior. No code was copied from these projects.
 
 ## Documentation
 
