@@ -12,11 +12,20 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 import logging
 import time
 from typing import Self
 
-from .across import AcrossReply, Api, build_across, build_boil_content, parse_across, parse_status
+from .across import (
+    AcrossReply,
+    Api,
+    build_across,
+    build_boil_content,
+    parse_across,
+    parse_device_info,
+    parse_status,
+)
 from .const import (
     APP_CMD_ACROSS,
     DEFAULT_PORT,
@@ -24,6 +33,7 @@ from .const import (
     FRAME_SUFFIX,
     KEEP_CONNECT,
     MAX_KEEP_WARM_MIN,
+    MAX_KETTLE_NAME_BYTES,
     MAX_TARGET_TEMPERATURE_C,
     MIN_KEEP_WARM_MIN,
     MIN_KEEP_WARM_TEMPERATURE_C,
@@ -39,13 +49,32 @@ from .exceptions import (
     AppKettleTimeoutError,
 )
 from .frame import decode_frame, encode_frame, split_frames
-from .models import KettleInfo, KettleState, KettleStatus
+from .models import KettleDeviceInfo, KettleInfo, KettleState, KettleStatus, ProtocolEvent
 
 _READ_CHUNK = 1024
 _MAX_SERIAL = 0xFF
 _ACTIVE_STATES = frozenset({KettleState.HEATING, KettleState.KEEP_WARM})
 _LOGGER = logging.getLogger(__name__)
 DEFAULT_PUSH_TIMEOUT = 45.0
+_NAME_READ_BACK_DELAY = 1.0
+
+
+def validate_kettle_name(name: str) -> bytes:
+    """Return validated UTF-8 bytes without changing the literal name (FR-LIB-019)."""
+    if not isinstance(name, str) or not name or not name.isprintable() or name != name.strip():
+        raise AppKettleCommandRejectedError(
+            "Kettle name must be non-empty printable text without edge whitespace",
+            api="SET_NAME",
+            reason="invalid_kettle_name",
+        )
+    encoded = name.encode("utf-8")
+    if len(encoded) > MAX_KETTLE_NAME_BYTES:
+        raise AppKettleCommandRejectedError(
+            f"Kettle name must occupy 1-{MAX_KETTLE_NAME_BYTES} UTF-8 bytes",
+            api="SET_NAME",
+            reason="invalid_kettle_name",
+        )
+    return encoded
 
 
 def _validate_range(name: str, value: object, low: int, high: int) -> int:
@@ -55,12 +84,17 @@ def _validate_range(name: str, value: object, low: int, high: int) -> int:
 
 
 def _log_sent(api: Api, serial: int, content: bytes) -> None:
-    _LOGGER.debug("Sending API %s, serial %d, content %s", api.value, serial, content.hex())
+    if api is Api.SET_NAME:
+        _LOGGER.debug("Sending API %s, serial %d, content redacted", api.value, serial)
+    else:
+        _LOGGER.debug("Sending API %s, serial %d, content %s", api.value, serial, content.hex())
 
 
 def _log_received(reply: AcrossReply) -> None:
     # Pushed status (API 36) arrives every few seconds; log only other replies.
-    if reply.api != Api.GET_STATUS:
+    if reply.api in (Api.GET_DEVICE_INFO, Api.SET_NAME):
+        _LOGGER.debug("Received API %s, serial %d, content redacted", reply.api, reply.serial)
+    elif reply.api != Api.GET_STATUS:
         _LOGGER.debug(
             "Received API %s, serial %d, content %s", reply.api, reply.serial, reply.content.hex()
         )
@@ -78,6 +112,7 @@ class _Session:
         verify_identity: bool = True,
     ) -> None:
         self._client = client
+        self._record_protocol = client._record_protocol  # noqa: SLF001
         self._reader = reader
         self._writer = writer
         self._buffer = b""
@@ -98,9 +133,13 @@ class _Session:
         while True:
             while self._pending:
                 frame = self._pending.pop(0)
+                if frame == KEEP_CONNECT:
+                    self._record_protocol("keep_connect_echo")
                 try:
                     payload = decode_frame(frame)
                 except AppKettleProtocolError:
+                    if frame != KEEP_CONNECT:
+                        self._record_protocol("malformed_frame", layer="outer")
                     _LOGGER.debug("Ignoring malformed kettle frame", exc_info=True)
                     continue
                 self._check_identity(payload.get("imei"))
@@ -108,12 +147,22 @@ class _Session:
                 if not isinstance(data3, str):
                     continue
                 try:
-                    return parse_across(data3)
+                    reply = parse_across(data3)
                 except AppKettleProtocolError:
+                    self._record_protocol("malformed_frame", layer="across")
                     _LOGGER.debug("Ignoring malformed kettle frame", exc_info=True)
                     continue
+                self._record_protocol(
+                    "frame_received",
+                    api=reply.api,
+                    serial=reply.serial,
+                    content_bytes=len(reply.content),
+                    acknowledgement=reply.content[0] if reply.content else None,
+                )
+                return reply
             chunk = await self._reader.read(_READ_CHUNK)
             if not chunk:
+                self._record_protocol("peer_closed")
                 raise AppKettleConnectionError("Kettle closed the connection")
             self._buffer += chunk
             if len(self._buffer) > 65536:  # noqa: PLR2004
@@ -131,9 +180,11 @@ class _Session:
         """
         self._writer.write(KEEP_CONNECT)
         await self._writer.drain()
+        self._record_protocol("keep_connect_sent")
         await self._async_next_reply()
         if self._verify_identity and self.reported_imei is None:
             raise AppKettleIdentityError(None)
+        self._record_protocol("session_ready")
 
     async def async_request(self, api: Api, content: bytes = b"") -> AcrossReply:
         """Send one request and return its reply; a command NACK raises."""
@@ -147,12 +198,14 @@ class _Session:
         _log_sent(api, serial, content)
         self._writer.write(encode_frame(payload))
         await self._writer.drain()
+        self._record_protocol("request_sent", api=api.value, serial=serial)
         while True:
             reply = await self._async_next_reply()
             _log_received(reply)
-            if reply.api != api.value:
+            if reply.api != api.value or (api is Api.SET_NAME and reply.serial != serial):
                 continue
             if api is not Api.GET_STATUS and not reply.accepted:
+                self._record_protocol("request_rejected", api=api.value)
                 raise AppKettleCommandRejectedError(
                     f"Kettle rejected command {api.name}",
                     api=api.name,
@@ -175,7 +228,7 @@ class _PushSession(_Session):
         super().__init__(client, reader, writer)
         self.on_status = on_status
         self.on_disconnect = on_disconnect
-        self._waiter: tuple[Api, asyncio.Future[AcrossReply]] | None = None
+        self._waiter: tuple[Api, int, asyncio.Future[AcrossReply]] | None = None
         self._task: asyncio.Task[None] | None = None
         self._failure: AppKettleError | None = None
         # Commands sent on this session whose reply did not arrive in time. A
@@ -201,17 +254,31 @@ class _PushSession(_Session):
                 _log_received(reply)
                 if reply.api == Api.GET_STATUS:
                     status = parse_status(reply.content)
+                    self._record_protocol(
+                        "status",
+                        state=status.state.value,
+                        state_code=status.state_code,
+                        temperature_c=status.temperature_c,
+                        target_temperature_c=status.target_temperature_c,
+                        water_level_raw=status.water_level_raw,
+                        keep_warm_remaining_min=status.keep_warm_remaining_min,
+                    )
                     deadline = loop.time() + self._client.push_timeout
                     self.on_status(status)
                 if reply.api in self.unanswered:
                     self.unanswered.discard(reply.api)
                     _LOGGER.debug("Discarding late reply to API %s", reply.api)
                     continue
-                if self._waiter is not None and reply.api == self._waiter[0]:
-                    future = self._waiter[1]
+                if (
+                    self._waiter is not None
+                    and reply.api == self._waiter[0]
+                    and (self._waiter[0] is not Api.SET_NAME or reply.serial == self._waiter[1])
+                ):
+                    future = self._waiter[2]
                     if not future.done():
                         future.set_result(reply)
         except TimeoutError:
+            self._record_protocol("status_timeout", timeout_s=self._client.push_timeout)
             self.fail(AppKettleTimeoutError("No kettle status within the push timeout"))
         except OSError as err:
             self.fail(AppKettleConnectionError(f"Kettle connection lost: {err}"))
@@ -226,13 +293,15 @@ class _PushSession(_Session):
             return
         _LOGGER.debug("Kettle session invalidated: %s", error)
         self._failure = error
+        self._record_protocol("session_failed", error_type=type(error).__name__)
         self._writer.close()
-        if self._waiter is not None and not self._waiter[1].done():
-            self._waiter[1].set_exception(error)
+        if self._waiter is not None and not self._waiter[2].done():
+            self._waiter[2].set_exception(error)
         self.on_disconnect(error)
 
     async def close(self) -> None:
         """Cancel the reader and release the socket without reconnecting."""
+        self._record_protocol("session_closed")
         if self._task is not None:
             self._task.cancel()
             with suppress(asyncio.CancelledError):
@@ -253,9 +322,9 @@ class _PushSession(_Session):
             self.fail(error)
             raise error
         future: asyncio.Future[AcrossReply] = asyncio.get_running_loop().create_future()
-        self._waiter = (api, future)
+        serial = self._client.next_serial()
+        self._waiter = (api, serial, future)
         try:
-            serial = self._client.next_serial()
             _log_sent(api, serial, content)
             self._writer.write(
                 encode_frame(
@@ -268,8 +337,10 @@ class _PushSession(_Session):
                 )
             )
             await self._writer.drain()
+            self._record_protocol("request_sent", api=api.value, serial=serial)
             reply = await future
             if api is not Api.GET_STATUS and not reply.accepted:
+                self._record_protocol("request_rejected", api=api.value)
                 raise AppKettleCommandRejectedError(
                     f"Kettle rejected command {api.name}",
                     api=api.name,
@@ -312,6 +383,44 @@ class AppKettleClient:
         self._persistent = False
         self._connection_time = 0.0
         self._remote_address: str | None = None
+        self._protocol_queue: asyncio.Queue[ProtocolEvent] | None = None
+        self._protocol_session = 0
+
+    def set_protocol_queue(self, queue: asyncio.Queue[ProtocolEvent] | None) -> None:
+        """Attach/detach a non-blocking event queue without changing kettle traffic.
+
+        A full queue replaces its oldest event and the incoming event with
+        an explicit two-event loss marker. Consumers must treat such a
+        capture as incomplete. The library never performs file I/O.
+        """
+        self._protocol_queue = queue
+
+    def _record_protocol(self, event: str, **data: str | int | float | bool | None) -> None:
+        queue = self._protocol_queue
+        if queue is None:
+            return
+        record = ProtocolEvent(
+            event=event,
+            time=datetime.now(UTC).isoformat(timespec="milliseconds"),
+            monotonic_s=time.monotonic(),
+            session=self._protocol_session,
+            data=data,
+        )
+        try:
+            queue.put_nowait(record)
+        except asyncio.QueueFull:
+            queue.get_nowait()
+            queue.task_done()
+            queue.put_nowait(
+                ProtocolEvent(
+                    event="events_lost",
+                    time=record.time,
+                    monotonic_s=record.monotonic_s,
+                    session=record.session,
+                    data={"count": 2},
+                )
+            )
+            _LOGGER.exception("Protocol diagnostic queue overflow; capture is incomplete")
 
     async def __aenter__(self) -> Self:
         """Return the client; call ``async_connect`` to enable push."""
@@ -359,11 +468,14 @@ class AppKettleClient:
     ) -> None:
         """Replace the persistent session with a new one; the lock must be held."""
         await self._async_close_push()
+        self._protocol_session += 1
+        self._record_protocol("connection_attempt")
         try:
             async with asyncio.timeout(self.timeout):
                 started = time.monotonic()
                 reader, writer = await asyncio.open_connection(self.host, self.port)
                 self._connection_time = time.monotonic() - started
+                self._record_protocol("tcp_connected", connection_time_s=self._connection_time)
                 peer = writer.get_extra_info("peername")
                 if isinstance(peer, tuple) and peer:
                     self._remote_address = str(peer[0])
@@ -372,6 +484,7 @@ class AppKettleClient:
                 await session.async_ready()
                 session.start()
         except (TimeoutError, OSError, AppKettleError) as err:
+            self._record_protocol("connection_failed", error_type=type(err).__name__)
             await self._async_close_push()
             if isinstance(err, TimeoutError):
                 raise AppKettleTimeoutError(f"No answer from {self.host}") from err
@@ -445,6 +558,7 @@ class AppKettleClient:
                         writer.close()
                         await writer.wait_closed()
             except TimeoutError as err:
+                self._record_protocol("request_timeout", apis=",".join(sorted(codes)))
                 if self._push_session is not None and not self._push_session.connected:
                     self._push_session.fail(AppKettleTimeoutError("Kettle request timed out"))
                 raise AppKettleTimeoutError(f"No answer from {self.host}") from err
@@ -526,7 +640,11 @@ class AppKettleClient:
         belongs to another kettle.
         """
         async with self._lock:
-            reply = await async_probe_host(self.host, self.timeout)
+            return await self._async_probe_info()
+
+    async def _async_probe_info(self) -> KettleInfo:
+        """Read and identity-check discovery while the client lock is held."""
+        reply = await async_probe_host(self.host, self.timeout)
         if reply is None:
             raise AppKettleTimeoutError(f"No discovery reply from {self.host}")
         info = parse_discovery_reply(reply)
@@ -534,11 +652,42 @@ class AppKettleClient:
             raise AppKettleProtocolError("Discovery reply belongs to another kettle")
         return info
 
+    async def async_set_name(self, name: str) -> KettleInfo:
+        """Rename once and return exact verified discovery data (FR-LIB-019).
+
+        The complete name occupies 1-32 UTF-8 bytes; no implicit ``AK_`` prefix
+        or truncation is applied. A matching API/serial C8 and discovery
+        read-back are required. Timeout does not prove the name was unchanged.
+        """
+        encoded = validate_kettle_name(name)
+        async with self._async_session((Api.SET_NAME,)) as session:
+            await session.async_request(Api.SET_NAME, bytes([4, len(encoded)]) + encoded)
+            # Match the settling interval of the owner-verified diagnostic procedure.
+            await asyncio.sleep(_NAME_READ_BACK_DELAY)
+            info = await self._async_probe_info()
+            if info.name != name:
+                raise AppKettleProtocolError("Kettle name read-back does not match the request")
+            return info
+
     async def async_get_status(self) -> KettleStatus:
         """Read the current kettle status (API 36)."""
         async with self._async_session() as session:
             reply = await session.async_request(Api.GET_STATUS)
         return parse_status(reply.content)
+
+    async def async_get_device_info_raw(self) -> bytes:
+        """Read API 33's uninterpreted reply content, including its acknowledgement.
+
+        The contents may include private identifiers and network information.
+        No field meanings or units are inferred (FR-LIB-017).
+        """
+        async with self._async_session((Api.GET_DEVICE_INFO,)) as session:
+            reply = await session.async_request(Api.GET_DEVICE_INFO)
+        return reply.content
+
+    async def async_get_device_info(self) -> KettleDeviceInfo:
+        """Read the observed Wi-Fi name and MCU version via API 33 (FR-LIB-017)."""
+        return parse_device_info(await self.async_get_device_info_raw())
 
     async def async_boil(self, target_temperature_c: int, keep_warm_min: int = 0) -> None:
         """Start heating after an explicit user request (SR-001).

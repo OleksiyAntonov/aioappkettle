@@ -65,7 +65,7 @@ copied here.
 
 | Responsibility | Library allocation | System or integration allocation |
 | --- | --- | --- |
-| Frames, discovery, status and identity | FR-LIB-001..004, FR-LIB-006, FR-LIB-010..011; [protocol profile](../protocol.md) | HA setup, display and identity errors |
+| Frames, discovery, status and identity | FR-LIB-001..004, FR-LIB-006, FR-LIB-010..011, FR-LIB-017; [protocol profile](../protocol.md) | HA setup, display and identity errors |
 | Commands, validation and allowed APIs | FR-LIB-005, FR-LIB-012, FR-LIB-014..016; [safety constraints](safety-constraints.md) | User actions, HA availability, confirmations and errors |
 | Sessions and timeouts | FR-LIB-002, FR-LIB-007, FR-LIB-009, NFR-PERF-002 | HA lifecycle and reconnect scheduling |
 | Calibration | FR-LIB-008 conversion and serialization | HA wizard, measurements and stored options |

@@ -38,9 +38,23 @@ Used by: [`ha-appkettle`](https://github.com/OleksiyAntonov/ha-appkettle).
   request; another device is never controlled.
 - UDP discovery (`async_discover`) and unicast probe (`async_probe_host`)
   with `KettleInfo` (firmware, Wi-Fi network, on-base flag, raw water level).
+- `KettleInfo.name` reads the literal setup AP name from UTF-8 discovery.
+  `async_set_name(name)` changes it once and returns `KettleInfo` only after
+  a matching API/serial acknowledgement and exact discovery read-back.
+  Names use 1–32 UTF-8 bytes of printable text, without edge whitespace;
+  no prefix or truncation is applied. This is our application limit, not
+  the firmware maximum. The new operation awaits owner-run library testing.
+- `async_get_device_info()` explicitly requests API 33 and decodes the observed
+  Wi-Fi name, MCU firmware version and nominal power in watts; the Wi-Fi
+  version remains uninterpreted. Power is a rating, not a live measurement.
+  `async_get_device_info_raw()` returns the full reply including its
+  acknowledgement; callers must protect the private information it may contain.
+  A manual diagnostic received a reply; the library operations await live
+  verification.
 - `VolumeCalibration` converts the raw water level into millilitres from
   user-measured points.
-- Wi-Fi, configuration and firmware requests are not implemented
+- Apart from the explicit name-only operation, Wi-Fi, configuration and
+  firmware requests are not implemented
   ([unsupported commands](https://oleksiyantonov.github.io/aioappkettle/unsupported-commands.html)).
   The Across encoder explicitly refuses MCU update (`47`) and device
   identity write (`35`) requests, with no override.
@@ -87,6 +101,13 @@ Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain. Enable the `aioappkettle` logger at debug level for
 troubleshooting; remove your IMEI and addresses before sharing logs.
 
+Reading or verifying a kettle name also requires discovery replies to reach
+the controlling host. A name write needs one read-back after a one-second
+settling interval, under the same client lock. If acknowledgement or read-back
+fails, the write may already have taken effect: read fresh discovery before
+deciding on another explicit change. The library never retries or restores
+the name. Names are excluded from library debug logs and protocol events.
+
 ## Network isolation
 
 The kettle's local protocol has no authentication or encryption. Place it in
@@ -110,7 +131,7 @@ own traffic.
 
 The library's protocol implementation used public documentation from
 [Michael-Hutchinson/appkettle](https://github.com/Michael-Hutchinson/appkettle)
-and, for API 4A,
+and, for APIs 33, 45 and 4A,
 [AppKettle Revival](https://github.com/narthexfire/appkettle-revival/).
 See the [protocol specification](https://oleksiyantonov.github.io/aioappkettle/protocol.html)
 for sources and observed behavior. No code was copied from these projects.

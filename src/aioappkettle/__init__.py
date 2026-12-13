@@ -4,10 +4,10 @@
 
 from __future__ import annotations
 
-from .across import AcrossReply, Api, build_across, parse_across, parse_status
+from .across import AcrossReply, Api, build_across, parse_across, parse_device_info, parse_status
 from .address import normalize_host
 from .calibration import CalibrationPoint, VolumeCalibration
-from .client import AppKettleClient
+from .client import AppKettleClient, validate_kettle_name
 from .discovery import (
     DiscoveryReply,
     async_discover,
@@ -24,7 +24,7 @@ from .exceptions import (
     AppKettleProtocolError,
     AppKettleTimeoutError,
 )
-from .models import KettleInfo, KettleState, KettleStatus
+from .models import KettleDeviceInfo, KettleInfo, KettleState, KettleStatus, ProtocolEvent
 
 __all__ = [
     "AcrossReply",
@@ -39,9 +39,11 @@ __all__ = [
     "AppKettleTimeoutError",
     "CalibrationPoint",
     "DiscoveryReply",
+    "KettleDeviceInfo",
     "KettleInfo",
     "KettleState",
     "KettleStatus",
+    "ProtocolEvent",
     "VolumeCalibration",
     "async_discover",
     "async_probe_host",
@@ -49,8 +51,10 @@ __all__ = [
     "build_probe",
     "normalize_host",
     "parse_across",
+    "parse_device_info",
     "parse_discovery_reply",
     "parse_status",
+    "validate_kettle_name",
 ]
 
 __version__ = "0.1.0"

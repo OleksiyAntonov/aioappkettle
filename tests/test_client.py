@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Oleksiy Antonov
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for the local TCP client (FR-LIB-002, FR-LIB-004, FR-LIB-005, SR-003 to SR-005, SR-008)."""
+"""TCP client tests.
+
+Covers FR-LIB-002, FR-LIB-004, FR-LIB-005, FR-LIB-018, FR-LIB-019,
+SR-003..005 and SR-008.
+"""
 
 from __future__ import annotations
 
@@ -22,6 +26,7 @@ from aioappkettle import (
     AppKettleTimeoutError,
     DiscoveryReply,
     KettleState,
+    ProtocolEvent,
     build_across,
     parse_across,
 )
@@ -79,7 +84,11 @@ class FakeKettle:
                 if request.api not in self.replies:
                     continue
                 # Unrelated frames first: no data3, another API, then the reply split.
-                reply = across_frame(request.api, self.replies[request.api])
+                reply = across_frame(
+                    request.api,
+                    self.replies[request.api],
+                    serial=request.serial if request.api == "45" else 1,
+                )
                 writer.write(encode_frame({"x": 1}) + across_frame("A4", b"\x00"))
                 writer.write(reply[:4])
                 await writer.drain()
@@ -90,8 +99,8 @@ class FakeKettle:
             self.closed.set()
 
 
-def across_frame(api: str, content: bytes, imei: str | None = "123") -> bytes:
-    payload: dict[str, str] = {"data3": build_across(api, 1, content)}
+def across_frame(api: str, content: bytes, imei: str | None = "123", *, serial: int = 1) -> bytes:
+    payload: dict[str, str] = {"data3": build_across(api, serial, content)}
     if imei is not None:
         payload["imei"] = imei
     return encode_frame(payload)
@@ -104,6 +113,136 @@ READY_60_STATUS = bytes.fromhex("000300003c6402290000")
 READY_59_STATUS = bytes.fromhex("000300003b6402290000")
 STANDBY_66_STATUS = bytes.fromhex("00020000426402290000")
 ACK = b"\xc8"
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+@pytest.mark.parametrize("name", ["Test-Name", "A", "A" * 32, "ä" * 16])
+async def test_set_name_is_verified_and_private(
+    serve: Any, caplog: pytest.LogCaptureFixture, persistent: bool, name: str
+) -> None:
+    """FR-LIB-019: one literal UTF-8 write, matching ACK and exact read-back."""
+    kettle = FakeKettle({"45": ACK + b"private-reply", "36": HEATING_STATUS})
+    client = await _client(serve, kettle)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+    caplog.set_level(logging.DEBUG, logger="aioappkettle.client")
+    reply = DiscoveryReply(
+        "127.0.0.1",
+        ('123#x#y#V1#z#w#{"AP_ssid":"' + name + '"}').encode("utf-8"),
+    )
+    with (
+        patch("aioappkettle.client.async_probe_host", return_value=reply) as probe,
+        patch("aioappkettle.client._NAME_READ_BACK_DELAY", 0),
+    ):
+        async with client:
+            if persistent:
+                await client.async_connect(lambda _: None, lambda _: None)
+                await client.async_get_status()
+            info = await client.async_set_name(name)
+    assert info.name == name
+    encoded = name.encode("utf-8")
+    assert [item for item in kettle.requests if item[0] == "45"] == [
+        ("45", bytes([4, len(encoded)]) + encoded)
+    ]
+    probe.assert_awaited_once_with(client.host, client.timeout)
+    assert len(kettle.keep_connect) == 1
+    if len(name) > 1:
+        assert name not in caplog.text
+        assert encoded.hex() not in caplog.text
+    assert "private-reply" not in caplog.text
+    assert b"private-reply".hex() not in caplog.text
+    events = []
+    while not queue.empty():
+        events.append(queue.get_nowait())
+    if len(name) > 1:
+        assert name not in repr(events)
+
+
+@pytest.mark.parametrize("name", ["", " A", "A ", "A\nB", "A" * 33, "ä" * 16 + "A", "\ud800"])
+async def test_invalid_name_is_rejected_before_io(name: str) -> None:
+    """FR-LIB-019: count UTF-8 bytes, not characters, and never truncate."""
+    client = AppKettleClient("192.0.2.20", "TEST-1234")
+    with (
+        patch("aioappkettle.client.asyncio.open_connection") as connect,
+        patch("aioappkettle.client.async_probe_host") as probe,
+        pytest.raises(AppKettleCommandRejectedError),
+    ):
+        await client.async_set_name(name)
+    connect.assert_not_called()
+    probe.assert_not_called()
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+async def test_name_wrong_serial_cannot_confirm_write(serve: Any, persistent: bool) -> None:
+    """FR-LIB-019: a C8 for another serial is ignored, with no write retry."""
+    received: list[str] = []
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            await reader.readuntil(b"&&")
+            writer.write(across_frame("A4", b""))
+            await writer.drain()
+            request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
+            received.append(request.api)
+            writer.write(across_frame("45", ACK, serial=request.serial + 1))
+            await writer.drain()
+            await reader.read()
+        finally:
+            writer.close()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), timeout=0.05)
+    with patch("aioappkettle.client.async_probe_host") as probe:
+        async with client:
+            if persistent:
+                await client.async_connect(lambda _: None, lambda _: None)
+            with pytest.raises(AppKettleTimeoutError):
+                await client.async_set_name("Test-1")
+    assert received == ["45"]
+    probe.assert_not_called()
+
+
+@pytest.mark.parametrize("name", ["Other", None])
+async def test_name_readback_mismatch_is_not_success(serve: Any, name: str | None) -> None:
+    """FR-LIB-019: accepted but unverified state is an explicit error."""
+    kettle = FakeKettle({"45": ACK})
+    client = await _client(serve, kettle)
+    details = "{}" if name is None else '{"AP_ssid":"' + name + '"}'
+    reply = DiscoveryReply("127.0.0.1", ("123#x#y#V1#z#w#" + details).encode())
+    with (
+        patch("aioappkettle.client.async_probe_host", return_value=reply),
+        patch("aioappkettle.client._NAME_READ_BACK_DELAY", 0),
+    ):
+        async with client:
+            with pytest.raises(AppKettleProtocolError, match="read-back"):
+                await client.async_set_name("Test-1")
+    assert kettle.requests == [("45", b"\x04\x06Test-1")]
+
+
+async def test_name_rejection_does_not_probe_or_retry(serve: Any) -> None:
+    """FR-LIB-019: a negative ACK is surfaced without automatic restoration."""
+    kettle = FakeKettle({"45": b"\x00"})
+    client = await _client(serve, kettle)
+    with patch("aioappkettle.client.async_probe_host") as probe:
+        async with client:
+            with pytest.raises(AppKettleCommandRejectedError):
+                await client.async_set_name("Test-1")
+    assert kettle.requests == [("45", b"\x04\x06Test-1")]
+    probe.assert_not_called()
+
+
+async def test_name_discovery_timeout_does_not_retry_write(serve: Any) -> None:
+    """FR-LIB-019: an accepted write without discovery is not verified success."""
+    kettle = FakeKettle({"45": ACK})
+    client = await _client(serve, kettle)
+    with (
+        patch("aioappkettle.client.async_probe_host", return_value=None) as probe,
+        patch("aioappkettle.client._NAME_READ_BACK_DELAY", 0),
+    ):
+        async with client:
+            with pytest.raises(AppKettleTimeoutError):
+                await client.async_set_name("Test-1")
+    assert kettle.requests == [("45", b"\x04\x06Test-1")]
+    probe.assert_awaited_once_with(client.host, client.timeout)
 
 
 async def _client(serve: Any, kettle: FakeKettle, client_timeout: float = 2) -> AppKettleClient:
@@ -120,6 +259,102 @@ async def test_get_status(serve: Any) -> None:
     assert status.water_level_raw == 0x229
     assert kettle.keep_connect == [b"##000bKeepConnect&&"]
     assert kettle.requests == [("36", b"")]
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+async def test_protocol_events_are_passive_and_private(serve: Any, persistent: bool) -> None:
+    kettle = FakeKettle({"33": b"\xc8\x07private", "42": b"\x00"})
+    client = await _client(serve, kettle)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+    async with client:
+        if persistent:
+            await client.async_connect(lambda _: None, lambda _: None)
+        assert await client.async_get_device_info_raw() == b"\xc8\x07private"
+        with pytest.raises(AppKettleCommandRejectedError):
+            await client.async_standby()
+    events = []
+    while not queue.empty():
+        events.append(queue.get_nowait())
+    assert kettle.requests == [("33", b""), ("42", b"")]
+    assert any(event.event == "request_rejected" for event in events)
+    assert [event.data["api"] for event in events if event.event == "request_sent"] == ["33", "42"]
+    assert "private" not in repr(events)
+    assert "127.0.0.1" not in repr(events)
+    assert all("imei" not in event.data and "host" not in event.data for event in events)
+    client.set_protocol_queue(None)
+    client._record_protocol("detached")
+    assert queue.empty()
+
+
+async def test_protocol_records_every_status_and_silence(serve: Any) -> None:
+    kettle = FakeKettle({"36": HEATING_STATUS})
+    client = await _client(serve, kettle)
+    client.push_timeout = 0.05
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+    disconnected = asyncio.Event()
+    async with client:
+        await client.async_connect(lambda _: None, lambda _: disconnected.set())
+        await client.async_get_status()
+        await client.async_get_status()
+        await asyncio.wait_for(disconnected.wait(), 1)
+    events = []
+    while not queue.empty():
+        events.append(queue.get_nowait())
+    statuses = [event for event in events if event.event == "status"]
+    assert len(statuses) == 2
+    assert all(event.data["state"] == "heating" for event in statuses)
+    assert any(event.event == "status_timeout" for event in events)
+    assert any(event.event == "session_failed" for event in events)
+    assert any(event.event == "session_closed" for event in events)
+    assert kettle.requests == [("36", b""), ("36", b"")]
+
+
+def test_protocol_queue_overflow_is_explicit(caplog: pytest.LogCaptureFixture) -> None:
+    client = AppKettleClient("192.0.2.20", "TEST-1234")
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=1)
+    client.set_protocol_queue(queue)
+    client._record_protocol("first")
+    client._record_protocol("second")
+    event = queue.get_nowait()
+    assert event.event == "events_lost"
+    assert event.data["count"] == 2
+    assert "capture is incomplete" in caplog.text
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+async def test_device_info_raw(
+    serve: Any, caplog: pytest.LogCaptureFixture, persistent: bool
+) -> None:
+    reply = b"\xc8\x07private"
+    kettle = FakeKettle({"33": reply})
+    client = await _client(serve, kettle)
+    caplog.set_level(logging.DEBUG, logger="aioappkettle.client")
+    async with client:
+        if persistent:
+            await client.async_connect(lambda _: None, lambda _: None)
+        assert await client.async_get_device_info_raw() == reply
+    assert kettle.requests == [("33", b"")]
+    assert reply.hex() not in caplog.text
+    assert "private" not in caplog.text
+
+
+@pytest.mark.parametrize("reply", [b"", b"\x00"])
+async def test_device_info_rejected(serve: Any, reply: bytes) -> None:
+    kettle = FakeKettle({"33": reply})
+    with pytest.raises(AppKettleCommandRejectedError):
+        await (await _client(serve, kettle)).async_get_device_info_raw()
+    assert kettle.requests == [("33", b"")]
+
+
+async def test_device_info_decoded(serve: Any) -> None:
+    kettle = FakeKettle({"33": b"\xc8\x01x\x0bexample-net\x031.7\x03a\xffb\x041500"})
+    info = await (await _client(serve, kettle)).async_get_device_info()
+    assert info.wifi_ssid == "example-net"
+    assert info.mcu_version == "1.7"
+    assert info.rated_power_w == 1500
+    assert kettle.requests == [("33", b"")]
 
 
 async def test_boil_from_standby_wakes_first(serve: Any) -> None:

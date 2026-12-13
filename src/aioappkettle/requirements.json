@@ -122,7 +122,7 @@
     {
       "id": "FR-LIB-012",
       "document": "functional.md",
-      "requirement": "The public client operations shall send only `KeepConnect`, discovery probes and Across APIs 36, 39, 3A, 41, 42 and 4A. They shall not send Wi-Fi pairing, configuration or firmware requests.",
+      "requirement": "The public client operations shall send only `KeepConnect`, discovery probes and Across APIs 33, 36, 39, 3A, 41, 42, 45 and 4A. API 33 shall be sent only on an explicit library call; API 45 only by an explicit name change (FR-LIB-019). Apart from that literal name setting, they shall not send Wi-Fi pairing, credentials, configuration or firmware requests.",
       "status": "Implemented",
       "sources": [
         "STK-004"
@@ -166,6 +166,39 @@
       "requirement": "The library shall exclude APIs 46, 3F, 52, 53 and 3E from transmitted requests. When its public Across request encoder receives any of these numeric codes, regardless of hexadecimal spelling or payload, it shall raise `AppKettleNotSupportedError` without producing a packet; no override or re-pairing exception shall be provided.",
       "status": "Verified",
       "sources": [
+        "STK-004"
+      ],
+      "owner": "Library"
+    },
+    {
+      "id": "FR-LIB-017",
+      "document": "functional.md",
+      "requirement": "On an explicit call the library shall send one Across API 33 request with empty content and return either the unmodified response content including its acknowledgement or the decoded Wi-Fi network name, MCU firmware version and reported nominal power in watts. It shall reject a negative or empty acknowledgement and truncated or invalid encoded fields, use the existing identity-checked session and never log the reply content. The Wi-Fi version and other unknown fields shall remain uninterpreted; reported nominal power is not a live measurement.",
+      "status": "Implemented (live library verification pending)",
+      "sources": [
+        "STK-001",
+        "STK-004"
+      ],
+      "owner": "Library"
+    },
+    {
+      "id": "FR-LIB-018",
+      "document": "functional.md",
+      "requirement": "The client shall provide an optional non-blocking `ProtocolEvent` queue, detached by default, with UTC and monotonic timestamps, persistent-session numbers, connection attempts/results, KeepConnect sends/echoes, received API/serial/size/acknowledgement metadata, every valid pushed status including unchanged repeats, request sends/rejections/timeouts, peer closure, status-silence timeout and session failure/closure. Events shall contain neither host/IMEI/SSID nor raw frames or response content. A full queue shall emit an explicit loss marker and log an error, without blocking the reader. Attaching/detaching the queue shall not add traffic, change timeouts, start heartbeat, retry commands or perform file I/O.",
+      "status": "Implemented (live journal verification pending)",
+      "sources": [
+        "STK-005"
+      ],
+      "owner": "Library"
+    },
+    {
+      "id": "FR-LIB-019",
+      "document": "functional.md",
+      "requirement": "Discovery shall decode UTF-8 and expose the literal `AP_ssid` as `KettleInfo.name`, without adding/removing `AK_`; absent, blank or non-string names shall be `None`, and existing names above the write limit shall remain readable. `async_set_name(name)` shall validate non-empty printable text without edge whitespace and 1–32 UTF-8 bytes before network I/O, without truncation. It shall send API 45 once with prefix `0100`, content `04`, the byte length and literal bytes, on the identity-checked serialized session. A matching API/serial `C8` and one exact identity-checked discovery read-back after a one-second settling interval shall be required; failures shall raise library exceptions, never retry or restore. Name contents shall be excluded from debug logs and protocol events. The limit is application policy, not the firmware maximum.",
+      "status": "Implemented (owner-run library verification pending)",
+      "sources": [
+        "STK-001",
+        "STK-002",
         "STK-004"
       ],
       "owner": "Library"

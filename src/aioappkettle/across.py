@@ -23,7 +23,7 @@ import math
 from typing import Final
 
 from .exceptions import AppKettleNotSupportedError, AppKettleProtocolError
-from .models import KettleState, KettleStatus
+from .models import KettleDeviceInfo, KettleState, KettleStatus
 
 HEAD: Final = 0xAA
 _STUFF: Final = 0x55
@@ -41,15 +41,17 @@ _STATUS_LENGTH: Final = 10
 class Api(StrEnum):
     """API codes used by this library (two uppercase hexadecimal digits).
 
-    Wi-Fi, pairing and address commands exist on the device but are
-    deliberately not listed (SR-007).
+    Except for the explicit literal-name setting, Wi-Fi, pairing and address
+    configuration commands are deliberately not listed (SR-007).
     """
 
+    GET_DEVICE_INFO = "33"
     GET_STATUS = "36"
     START_BOIL = "39"
     STOP_BOIL = "3A"
     KETTLE_ON = "41"
     STANDBY = "42"
+    SET_NAME = "45"
     START_KEEP_WARM = "4A"
 
 
@@ -103,7 +105,8 @@ def build_across(api: str, serial: int, content: bytes = b"") -> str:
         raise AppKettleNotSupportedError(
             f"API {api_code:02X} is unsupported: Wi-Fi configuration or unknown operation"
         )
-    message = PREFIX_OPERATIONAL + MESSAGE_ID + bytes([serial, api_code]) + RETAIN + content
+    prefix = b"\x01\x00" if api_code == int(Api.SET_NAME, 16) else PREFIX_OPERATIONAL
+    message = prefix + MESSAGE_ID + bytes([serial, api_code]) + RETAIN + content
     stuffed = _stuff((len(message) + 1).to_bytes(2, "big") + message)
     frame = bytes([HEAD]) + stuffed + _stuff(bytes([checksum(stuffed)]))
     return frame.hex().upper()
@@ -125,6 +128,44 @@ def parse_across(text: str) -> AcrossReply:
     if len(data) < _MIN_FRAME:
         raise AppKettleProtocolError("Across frame is too short")
     return AcrossReply(serial=data[11], api=f"{data[12]:02X}", content=data[15:-1])
+
+
+def parse_device_info(content: bytes) -> KettleDeviceInfo:
+    """Decode observed API 33 fields, leaving the fourth field opaque (FR-LIB-017)."""
+    if not content or content[0] != ACK_OK:
+        raise AppKettleProtocolError("Device information acknowledgement is missing")
+    offset = 1
+
+    def read_field() -> bytes:
+        nonlocal offset
+        if offset >= len(content):
+            raise AppKettleProtocolError("Device information field length is missing")
+        length = content[offset]
+        offset += 1
+        if offset + length > len(content):
+            raise AppKettleProtocolError("Device information field is truncated")
+        value = content[offset : offset + length]
+        offset += length
+        return value
+
+    fields = [read_field() for _ in range(3)]
+    try:
+        wifi_ssid = fields[1].decode("utf-8") or None
+        mcu_version = fields[2].decode("ascii") or None
+    except UnicodeDecodeError as err:
+        raise AppKettleProtocolError("Device information text has invalid encoding") from err
+    if mcu_version is not None and not mcu_version.isprintable():
+        raise AppKettleProtocolError("MCU version contains non-printable characters")
+    rated_power_w = None
+    if offset < len(content):
+        read_field()
+        power = read_field()
+        if power and not power.isdigit():
+            raise AppKettleProtocolError("Device information power is not decimal")
+        rated_power_w = int(power) if power else None
+    return KettleDeviceInfo(
+        wifi_ssid=wifi_ssid, mcu_version=mcu_version, rated_power_w=rated_power_w
+    )
 
 
 def build_boil_content(target_temperature_c: int, keep_warm_min: int) -> bytes:

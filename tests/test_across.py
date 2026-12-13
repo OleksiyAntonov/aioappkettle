@@ -6,7 +6,12 @@ from __future__ import annotations
 
 import pytest
 
-from aioappkettle import AppKettleNotSupportedError, AppKettleProtocolError, KettleState
+from aioappkettle import (
+    AppKettleNotSupportedError,
+    AppKettleProtocolError,
+    KettleState,
+    parse_device_info,
+)
 from aioappkettle.across import Api, build_across, checksum, parse_across, parse_status
 
 
@@ -15,6 +20,18 @@ def test_build_layout_and_checksum() -> None:
     # Length 0x0D, prefix, message ID, serial 1, API 36, retain; ~(0x0D + 0x01 + 0x36).
     assert frame == "AA000D000000000000000001360000BB"
     assert checksum(bytes.fromhex(frame[2:-2])) == 0xBB
+
+
+def test_name_request_uses_verified_prefix() -> None:
+    """FR-LIB-019: API 45 alone uses 0100, preserving the operational profile."""
+    content = b"\x04\x06Test-1"
+    frame = build_across(Api.SET_NAME, 4, content)
+    raw = bytes.fromhex(frame)
+    assert raw[3:5] == b"\x01\x00"
+    assert raw[11:15] == b"\x04\x45\x00\x00"
+    assert parse_across(frame).content == content
+    assert int.from_bytes(raw[1:3]) == len(raw) - 3
+    assert checksum(raw[1:-1]) == raw[-1]
 
 
 def test_round_trip_with_stuffing() -> None:
@@ -52,6 +69,38 @@ def test_avoided_commands_cannot_be_encoded(api: str, content: bytes) -> None:
 def test_parse_errors(text: str, match: str) -> None:
     with pytest.raises(AppKettleProtocolError, match=match):
         parse_across(text)
+
+
+def test_device_info_fields() -> None:
+    info = parse_device_info(b"\xc8\x01x\x0bexample-net\x031.7\x03a\xffb\x041500")
+    assert info.wifi_ssid == "example-net"
+    assert info.mcu_version == "1.7"
+    assert info.rated_power_w == 1500
+    empty = parse_device_info(b"\xc8\x00\x00\x00")
+    assert empty.wifi_ssid is None
+    assert empty.mcu_version is None
+    assert empty.rated_power_w is None
+    assert parse_device_info(b"\xc8\x00\x00\x00\x00\x00").rated_power_w is None
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"\x00",
+        b"\xc8",
+        b"\xc8\x02x",
+        b"\xc8\x00\x01\xff\x00",
+        b"\xc8\x00\x00\x01\x05",
+        b"\xc8\x00\x00\x00\x02x",
+        b"\xc8\x00\x00\x00\x00",
+        b"\xc8\x00\x00\x00\x00\x02x",
+        b"\xc8\x00\x00\x00\x00\x02x1",
+    ],
+)
+def test_device_info_invalid(content: bytes) -> None:
+    with pytest.raises(AppKettleProtocolError):
+        parse_device_info(content)
 
 
 @pytest.mark.parametrize("prefix", ["", "C8"])

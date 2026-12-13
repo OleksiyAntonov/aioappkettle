@@ -90,9 +90,9 @@ def parse_discovery_reply(reply: DiscoveryReply) -> KettleInfo:
     Unknown or empty fields become ``None``; no value is guessed (SR-006).
     """
     try:
-        text = reply.payload.decode("ascii")
+        text = reply.payload.decode("utf-8")
     except UnicodeDecodeError as err:
-        raise AppKettleProtocolError("Discovery reply is not ASCII text") from err
+        raise AppKettleProtocolError("Discovery reply is not UTF-8 text") from err
     if text.startswith(DISCOVERY_PROBE_PREFIX):
         raise AppKettleProtocolError("Datagram is a discovery probe, not a reply")
     parts = text.split("#")
@@ -110,6 +110,7 @@ def parse_discovery_reply(reply: DiscoveryReply) -> KettleInfo:
     if not isinstance(details, dict):
         raise AppKettleProtocolError("Discovery reply details are not a JSON object")
     on_base, water_level_raw = _decode_device_status(details.get("deviceStatus"))
+    name = details.get("AP_ssid")
     return KettleInfo(
         imei=imei,
         host=reply.host,
@@ -120,6 +121,7 @@ def parse_discovery_reply(reply: DiscoveryReply) -> KettleInfo:
         on_base=on_base,
         water_level_raw=water_level_raw,
         details=details,
+        name=name if isinstance(name, str) and name.strip() else None,
     )
 
 

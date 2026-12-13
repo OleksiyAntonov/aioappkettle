@@ -16,11 +16,16 @@ product-specific documentation or the owner's kettle.
 | `3E` | Not implemented; never sent | Wi-Fi/configuration API. Exact operation and payload are unverified. |
 
 They have no client method. The system
-safety requirements prohibit sending Wi-Fi, configuration, or firmware APIs
+safety requirements prohibit sending Wi-Fi provisioning, credentials, other
+configuration, or firmware APIs
 (SR-002 and SR-007, see [safety constraints](requirements/safety-constraints.md)).
 A malformed or misunderstood configuration command could disrupt
 connectivity or make recovery difficult. Wi-Fi setup is outside the
 library's scope.
+
+The sole approved setting exception is the literal name operation API `45`
+(FR-LIB-019). Its observed payload and read-back do not authorize Wi-Fi
+provisioning, firmware updates or any other configuration command.
 
 ## NEVER SEND
 

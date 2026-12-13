@@ -15,6 +15,9 @@ DISCOVERY_PORT: Final = 15103
 DEFAULT_TIMEOUT: Final = 10.0
 """Seconds allowed for connecting, sending and receiving one exchange."""
 
+MAX_KETTLE_NAME_BYTES: Final = 32
+"""Owner-selected UTF-8 name limit, not a measured firmware maximum."""
+
 FRAME_PREFIX: Final = b"##00"
 FRAME_SUFFIX: Final = b"&&"
 

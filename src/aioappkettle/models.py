@@ -10,6 +10,17 @@ from enum import StrEnum
 from typing import Any
 
 
+@dataclass(frozen=True, slots=True)
+class ProtocolEvent:
+    """Privacy-safe transport observation; no addresses, identifiers or raw frames."""
+
+    event: str
+    time: str
+    monotonic_s: float
+    session: int
+    data: Mapping[str, str | int | float | bool | None]
+
+
 class KettleState(StrEnum):
     """Operating state reported by the kettle."""
 
@@ -66,3 +77,14 @@ class KettleInfo:
     on_base: bool | None = None
     water_level_raw: int | None = None
     details: Mapping[str, Any] = field(default_factory=dict)
+    name: str | None = None
+    """Literal ``AP_ssid``; no prefix is added or removed (FR-LIB-019)."""
+
+
+@dataclass(frozen=True, slots=True)
+class KettleDeviceInfo:
+    """Observed API 33 fields; power is the reported nominal rating, not a measurement."""
+
+    wifi_ssid: str | None
+    mcu_version: str | None
+    rated_power_w: int | None = None

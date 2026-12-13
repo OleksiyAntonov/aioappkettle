@@ -1,12 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Oleksiy Antonov
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for UDP discovery and reply parsing (FR-LIB-003, FR-LIB-006, FR-LIB-010, SR-012)."""
+"""UDP discovery tests (FR-LIB-003, FR-LIB-006, FR-LIB-010, FR-LIB-019, SR-012)."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import datetime
+import json
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -88,6 +89,7 @@ def test_parse_reply_reference_layout() -> None:
     assert info.firmware_version == "0.4.9"
     assert info.wifi_ssid == "example-net"
     assert info.details["AP_ssid"] == "AK_Example"
+    assert info.name == "AK_Example"
     assert info.details["deviceStatus"] == "aa#bb"
     assert info.on_base is None
     assert info.water_level_raw is None
@@ -125,7 +127,7 @@ def test_parse_reply_unknown_fields_stay_unknown() -> None:
 @pytest.mark.parametrize(
     ("payload", "message"),
     [
-        (b"\xff\xfe", "not ASCII"),
+        (b"\xff\xfe", "not UTF-8"),
         (b"Probe#2026-12-10-23-05-09-1", "probe"),
         (b"1#2#3", "too few"),
         (b"#1#2#3#4#5#{}", "IMEI"),
@@ -137,6 +139,23 @@ def test_parse_reply_unknown_fields_stay_unknown() -> None:
 def test_parse_reply_rejects_malformed(payload: bytes, message: str) -> None:
     with pytest.raises(AppKettleProtocolError, match=message):
         parse_discovery_reply(DiscoveryReply("192.0.2.10", payload))
+
+
+@pytest.mark.parametrize("name", ["Küche", "Кухня", "A" * 33, " AK_Test "])
+def test_parse_literal_kettle_name(name: str) -> None:
+    """FR-LIB-019: UTF-8 names remain literal, including existing oversized names."""
+    details = json.dumps({"AP_ssid": name}, ensure_ascii=False)
+    info = parse_discovery_reply(_reply(f"{IMEI}#x#y#V1#z#w#{details}"))
+    assert info.name == name
+    assert info.details["AP_ssid"] == name
+
+
+@pytest.mark.parametrize("name", [None, "", "  ", 5])
+def test_missing_kettle_name_is_unknown(name: object) -> None:
+    """FR-LIB-019: never invent an AP prefix or a fallback name."""
+    details = json.dumps({"AP_ssid": name})
+    info = parse_discovery_reply(_reply(f"{IMEI}#x#y#V1#z#w#{details}"))
+    assert info.name is None
 
 
 async def test_probe_protocol_filters_datagrams() -> None:

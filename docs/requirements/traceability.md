@@ -23,19 +23,19 @@ system repository ([ownership](index.md#ownership)).
 
 | Document | Requirements | Verified | Implemented | Open | Other |
 | --- | --- | --- | --- | --- | --- |
-| [Functional](functional.md) | 16 | 13 | 3 | 0 | 0 |
+| [Functional](functional.md) | 19 | 13 | 6 | 0 | 0 |
 | [Non-functional](non-functional.md) | 1 | 1 | 0 | 0 | 0 |
-| **Total** | **17** | **14** | **3** | **0** | **0** |
+| **Total** | **20** | **14** | **6** | **0** | **0** |
 
 ## Stakeholder needs cited
 
 | Need | Refined by |
 | --- | --- |
-| STK-001 | FR-LIB-001, FR-LIB-002, FR-LIB-004, FR-LIB-007, FR-LIB-008, FR-LIB-009, NFR-PERF-002 |
-| STK-002 | FR-LIB-005 |
+| STK-001 | FR-LIB-001, FR-LIB-002, FR-LIB-004, FR-LIB-007, FR-LIB-008, FR-LIB-009, FR-LIB-017, FR-LIB-019, NFR-PERF-002 |
+| STK-002 | FR-LIB-005, FR-LIB-019 |
 | STK-003 | FR-LIB-002, FR-LIB-003, FR-LIB-006, FR-LIB-009, FR-LIB-010, FR-LIB-013, NFR-PERF-002 |
-| STK-004 | FR-LIB-005, FR-LIB-007, FR-LIB-009, FR-LIB-011, FR-LIB-012, FR-LIB-014, FR-LIB-015, FR-LIB-016 |
-| STK-005 | FR-LIB-010, FR-LIB-011 |
+| STK-004 | FR-LIB-005, FR-LIB-007, FR-LIB-009, FR-LIB-011, FR-LIB-012, FR-LIB-014, FR-LIB-015, FR-LIB-016, FR-LIB-017, FR-LIB-019 |
+| STK-005 | FR-LIB-010, FR-LIB-011, FR-LIB-018 |
 | STK-007 | FR-LIB-013 |
 
 ## Requirements to design and verification
@@ -53,9 +53,12 @@ system repository ([ownership](index.md#ownership)).
 | FR-LIB-009 | [Functional](functional.md) | STK-001, STK-003, STK-004 | Verified | `_PushSession`, `async_connect`, `async_disconnect`, `connected` | `tests/test_client.py::test_persistent_push_and_commands_share_one_connection`, `tests/test_client.py::test_persistent_off_base_and_reconnect`, `tests/test_client.py::test_persistent_command_timeout_keeps_session`, `tests/test_client.py::test_late_reply_to_unanswered_command_is_discarded`, `tests/test_client.py::test_persistent_silence_times_out` |
 | FR-LIB-010 | [Functional](functional.md) | STK-003, STK-005 | Verified | `aioappkettle/address.py` (`normalize_host`), `_async_resolve_ipv4`, `async_probe_host`, `AppKettleClient.remote_address` | `tests/test_address.py`, `tests/test_discovery.py::test_probe_host_resolves_dns_name`, `tests/test_discovery.py::test_probe_host_unresolvable_name`, `tests/test_client.py::test_persistent_off_base_and_reconnect` |
 | FR-LIB-011 | [Functional](functional.md) | STK-004, STK-005 | Verified | `_Session._check_identity`, `_Session.async_ready`, `AppKettleClient.async_read_imei`, `AppKettleIdentityError` | `tests/test_client.py::test_read_imei_sends_only_keep_connect`, `tests/test_client.py::test_read_imei_without_identity`, `tests/test_client.py::test_read_imei_reuses_persistent_session`, `tests/test_client.py::test_other_kettle_is_never_controlled`, `tests/test_client.py::test_push_from_other_kettle_disconnects` |
-| FR-LIB-012 | [Functional](functional.md) | STK-004 | Implemented | `Api`, `AppKettleClient`, `discovery.py`, [unsupported commands](../unsupported-commands.md) | Inspection, `tests/test_client.py::test_simple_commands`, `tests/test_client.py::test_keep_warm_start_sends_duration_only`, `tests/test_discovery.py::test_async_discover_sends_probe_and_closes` |
+| FR-LIB-012 | [Functional](functional.md) | STK-004 | Implemented | `Api`, `AppKettleClient`, `discovery.py`, [unsupported commands](../unsupported-commands.md) | Inspection, `tests/test_client.py::test_device_info_raw`, `tests/test_client.py::test_simple_commands`, `tests/test_client.py::test_keep_warm_start_sends_duration_only`, `tests/test_discovery.py::test_async_discover_sends_probe_and_closes` |
 | FR-LIB-013 | [Functional](functional.md) | STK-003, STK-007 | Implemented | `AppKettleClient`, `discovery.py`, `address.py` | Inspection, `tests/test_discovery.py::test_probe_host_unicast_from_discovery_port`, `tests/test_discovery.py::test_probe_host_resolves_dns_name` |
 | FR-LIB-014 | [Functional](functional.md) | STK-004 | Verified | `build_across`, `Api`, [never-send commands](../unsupported-commands.md#never-send) | Inspection, `tests/test_across.py::test_forbidden_commands_cannot_be_encoded` |
 | FR-LIB-015 | [Functional](functional.md) | STK-004 | Verified | `build_across`, `Api`, [never-send commands](../unsupported-commands.md#never-send) | Inspection, `tests/test_across.py::test_forbidden_commands_cannot_be_encoded` |
 | FR-LIB-016 | [Functional](functional.md) | STK-004 | Verified | `build_across`, `Api`, [avoided commands](../unsupported-commands.md#also-avoid) | Inspection, `tests/test_across.py::test_avoided_commands_cannot_be_encoded` |
+| FR-LIB-017 | [Functional](functional.md) | STK-001, STK-004 | Implemented (live library verification pending) | `AppKettleClient.async_get_device_info_raw`, `AppKettleClient.async_get_device_info`, `parse_device_info`, `_log_received` | Inspection, `tests/test_client.py::test_device_info_raw`, `tests/test_client.py::test_device_info_rejected`, `tests/test_client.py::test_device_info_decoded`, `tests/test_across.py::test_device_info_fields`, `tests/test_across.py::test_device_info_invalid` |
+| FR-LIB-018 | [Functional](functional.md) | STK-005 | Implemented (live journal verification pending) | `ProtocolEvent`, `AppKettleClient.set_protocol_queue`, `_Session`, `_PushSession` | `tests/test_client.py::test_protocol_events_are_passive_and_private`, `tests/test_client.py::test_protocol_records_every_status_and_silence`, `tests/test_client.py::test_protocol_queue_overflow_is_explicit` |
+| FR-LIB-019 | [Functional](functional.md) | STK-001, STK-002, STK-004 | Implemented (owner-run library verification pending) | `KettleInfo.name`, `parse_discovery_reply`, `validate_kettle_name`, `AppKettleClient.async_set_name`, `Api.SET_NAME`, serial matching and redacted logging | `tests/test_discovery.py::test_parse_literal_kettle_name`, `tests/test_discovery.py::test_missing_kettle_name_is_unknown`, `tests/test_across.py::test_name_request_uses_verified_prefix`, `tests/test_client.py::test_set_name_is_verified_and_private`, `tests/test_client.py::test_invalid_name_is_rejected_before_io`, `tests/test_client.py::test_name_wrong_serial_cannot_confirm_write`, `tests/test_client.py::test_name_readback_mismatch_is_not_success`, `tests/test_client.py::test_name_rejection_does_not_probe_or_retry` |
 | NFR-PERF-002 | [Non-functional](non-functional.md) | STK-001, STK-003 | Verified | `DEFAULT_TIMEOUT`, `DEFAULT_PUSH_TIMEOUT` | `tests/test_client.py::test_persistent_command_timeout_keeps_session`, `tests/test_client.py::test_persistent_silence_times_out` |

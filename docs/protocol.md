@@ -98,7 +98,7 @@ The decoded byte layout before stuffing is:
 | --- | --- | --- |
 | Head | 1 | `AA` |
 | Length | 2 | Big-endian count from prefix through checksum |
-| Prefix | 2 | `0000` for the operational requests in Section 5 |
+| Prefix | 2 | `0100` for API `45`; `0000` for other supported requests |
 | Message ID | 6 | Zero |
 | Serial | 1 | Request counter from 1 to 255, wrapping to 1 |
 | API | 1 | Command or status code |
@@ -116,7 +116,8 @@ length. **It does not validate the received Across length or checksum**.
 The outer frame length is checked separately. Do not treat successful parsing
 as proof of packet integrity.
 
-Replies are matched to an outstanding request by API code, not by serial.
+Replies are matched to an outstanding request by API code; API `45` additionally
+requires the request serial. Other replies are not matched by serial.
 After a timeout on a persistent connection, a late reply for that API is
 discarded; a later request for the same API uses a new session if the earlier
 reply is still outstanding. A timeout does not prove that the kettle did not
@@ -132,12 +133,33 @@ a rejection. The precise meanings of other reply bytes remain **unknown**.
 
 | API | Operation | Request content | Evidence |
 | --- | --- | --- | --- |
+| `33` | Read device information | Empty | Observed once via a manual diagnostic |
 | `36` | Read status | Empty | Observed |
 | `39` | Start heating | `00`, target °C, keep-warm minutes, `00`, `00` | Observed |
 | `3A` | Stop | Empty | Observed during heating and active keep-warm |
 | `41` | Wake | Empty | Observed |
 | `42` | Standby | Empty | Observed |
+| `45` | Set literal kettle name | `04`, UTF-8 byte length, name bytes | Owner-run diagnostic: matching `C8` and exact discovery; library live test pending |
 | `4A` | Start keep-warm | One byte: duration in minutes | Acknowledged and observed locally |
+
+For `33`, one manual request on the owner's firmware 0.4.9 returned `C8`
+followed by data. Another attempt timed out. The reply's Across length and
+checksum were not validated, and the library operation has not yet been
+tested on the kettle. The [third-party reference](https://github.com/narthexfire/appkettle-revival/blob/main/docs/protocol.md#11-untested-and-forbidden-commands-from-the-vendor-app)
+reports identity, Wi-Fi name, firmware versions and power in this reply, but
+does not specify their byte layout. In the observed reply, three one-byte
+length-prefixed fields follow `C8`: an unidentified field, the Wi-Fi name
+and MCU firmware version; the owner confirmed the latter two values. The
+observed fifth field is decimal text matching the kettle's discovery `power`
+and its owner-confirmed 2400 W nominal rating. The library reports it in watts
+as nominal power, not a live power or energy measurement. This interpretation
+is based on one kettle; other models need verification. The intervening
+fourth field contains a non-printable byte and is not decoded as a Wi-Fi
+version. A distinct discovery firmware version is not assumed to be the MCU
+version. The library returns the decoded fields on request or the complete
+content as raw bytes. It rejects truncated or invalid encoded fields. This
+response can contain private information and is redacted from library debug
+logs; callers must protect raw responses.
 
 For `39`, the profile accepts a target of 40–100 °C and a keep-warm duration
 of 0–30 minutes, where zero requests no keep-warm after heating. It checks
@@ -183,6 +205,24 @@ outer JSON frame:
 Examples show formatting only. They are not authorization to send packets or
 evidence that a particular kettle accepts an operation.
 
+### 5.1 Kettle name
+
+`async_set_name` validates 1–32 UTF-8 bytes of non-empty printable text without
+leading/trailing whitespace, before opening a connection. The literal name is
+sent with prefix `0100`; no `AK_` prefix is added or removed. A matching
+API/serial `C8` is followed by one identity-checked discovery probe after a
+one-second settling interval. Exact name equality is required for success.
+The write and read-back share the client lock; commands are never replayed.
+
+The owner observed full read-back of 32- and 33-byte ASCII names and a 32-byte
+UTF-8 name containing 16 umlaut characters. The chosen 32-byte write limit is
+application policy, not a measured firmware maximum. A timeout or read-back
+failure may follow an applied write; inspect fresh discovery before deciding
+on another explicit change. The ordinary library has no 33-byte override.
+The command changes the stored setup AP name, not the joined network's SSID
+or credentials. Setup AP broadcasting and vendor-app display were not verified
+for these boundary examples.
+
 ## 6. Status data
 
 The library removes a leading `C8` acknowledgement only when the content is
@@ -222,12 +262,17 @@ kettle broadcasts its reply to port 15103 on its own subnet even for a
 unicast probe. Across routed networks a probe can therefore be transmitted
 without its reply reaching the client.
 
-The parser accepts ASCII fields separated by `#`: field 0 is the device
+The parser accepts UTF-8 fields separated by `#`: field 0 is the device
 identifier, field 3 is the firmware string, and fields 6 onward form a JSON
 object. Other fields are not interpreted. For `deviceStatus`, a 20-hex-digit
 value is required for the currently supported partial decoding: byte 1 is
 used as an on-base flag and bytes 6–7 as a raw big-endian level. Other
 interpretations are hypotheses; see [design](design.md).
+
+`AP_ssid` is exposed as the literal `KettleInfo.name`, distinct from the
+joined network's `devRouter`/`wifi_ssid`. Missing, blank or non-string names
+are unknown; other existing strings, including names above the write limit,
+remain readable without stripping a prefix or trimming the value.
 
 ## 8. Failure, safety and security considerations
 
@@ -248,7 +293,8 @@ rely on blocking a single name or previously observed address. See
 Do not automatically retry a timed-out heating command: execution is
 uncertain. Inspect subsequent status and physical indicators instead. A
 negative acknowledgement is reported rather than silently treated as success.
-Other commands, including Wi-Fi, configuration and firmware operations, are
+Other commands, including Wi-Fi provisioning, credentials, other configuration
+and firmware operations, are
 outside the profile; see [unsupported commands](unsupported-commands.md).
 API `47` (start MCU firmware update) and API `35` (write unique code /
 serial number) MUST NOT be transmitted (FR-LIB-014, FR-LIB-015).
