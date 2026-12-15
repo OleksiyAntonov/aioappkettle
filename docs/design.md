@@ -27,7 +27,7 @@ repository ([ownership](requirements/index.md#ownership)).
 | --- | --- | --- |
 | `aioappkettle.frame` | Wire-frame encode/decode/split | FR-LIB-001 |
 | `aioappkettle.across` | Across frame build/parse, checksum, status block decoding | FR-LIB-002, FR-LIB-004, SR-002 |
-| `aioappkettle.client` | Persistent single-reader TCP session, pushed status, locked requests, error mapping; standalone short exchanges | FR-LIB-002, FR-LIB-004, FR-LIB-005, FR-LIB-007, FR-LIB-009, FR-LIB-011, SR-002..005, SR-008, SR-013 |
+| `aioappkettle.client` | Persistent single-reader TCP session, pushed status, confirmed base-position context across standby, locked requests, error mapping; standalone short exchanges | FR-LIB-002, FR-LIB-004, FR-LIB-005, FR-LIB-007, FR-LIB-009, FR-LIB-011, SR-002..005, SR-008, SR-013 |
 | `aioappkettle.address` | Host validation and normalisation (IPv4 or DNS name) | FR-LIB-010 |
 | `aioappkettle.discovery` | UDP broadcast and unicast probe (host name resolved per probe), reply parsing, `deviceStatus` base flag and raw level | FR-LIB-003, FR-LIB-006, FR-LIB-010, SR-012 |
 | `aioappkettle.calibration` | `VolumeCalibration`: raw level to millilitres, storage format | FR-LIB-008 |
@@ -153,9 +153,14 @@ remaining seconds (2 bytes), temperature, target temperature, raw water level
 (2 bytes, same scale as the discovery level), pad (2 bytes). States: 0 off
 base, 1 needs re-seat (after switching the base on, until the kettle is
 lifted and set back, OP-9), 2 standby, 3 ready, 4 heating, 5 keep warm,
-anything else unknown; the raw state code is kept. Off the base,
-temperature and level are reported as unknown. In needs re-seat, the
-temperature remains available but the potentially unreliable level is hidden.
+anything else unknown; the raw state code is kept. Code 2 does not establish
+base position by itself. The client remembers the last confirmed position
+across standby: after code 0, code 2 retains off-base position and hides
+temperature and level; a seated state (codes 1, 3, 4 or 5) restores on-base
+position. With no preceding position, standby position and its measurements
+remain unknown. Unknown state codes do not change the last confirmed position,
+but their measurements remain unknown. In needs re-seat, the temperature
+remains available but the potentially unreliable level is hidden.
 
 ### 3.3 Discovery (implemented, layout observed)
 
@@ -420,7 +425,7 @@ them; only those affecting the library are listed here.
 | ID | Topic | Blocks |
 | --- | --- | --- |
 | OP-1 | Across layer implemented from the references. Wake 41, boil 39 and start keep-warm 4A were acknowledged; the keep-warm countdown and stop 3A during keep-warm were observed on the owner's kettle. The removed 3B/3C commands went unanswered. | FR-LIB-004, FR-LIB-005 |
-| OP-2 | Meaning of `deviceStatus` and the unknown reply fields; the library decodes only the observed base flag and raw level | — |
+| OP-2 | Meaning of `deviceStatus` and unknown reply fields. API 36 code 2 does not independently establish base position; after client startup, a first status of code 2 leaves position and readings unknown until another state confirms it. | FR-LIB-004 |
 | OP-3 | Case of the hexadecimal frame length (lowercase assumed) | FR-LIB-001 |
 | OP-8 | Persistent session confirmed 2026-12-11 (push, connection loss and reconnection); longer session lifetime, keep-warm push and contention with another controller are still unknown | — |
 | OP-9 | State code 1 after switching the base on, until the kettle is lifted and set back, is `needs_reseat`. Temperature remains available but its accuracy is unverified; the raw level is hidden after differing before and after reseating. Hiding and recovery were verified on the owner's kettle. | FR-LIB-004 |

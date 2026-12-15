@@ -44,7 +44,9 @@ class KettleStatus:
     millilitres; :class:`~aioappkettle.calibration.VolumeCalibration`
     converts it (FR-LIB-008). ``state_code`` is the raw state byte, kept so
     that undocumented codes behind :attr:`KettleState.UNKNOWN` can be
-    identified (FR-LIB-004).
+    identified (FR-LIB-004). ``on_base`` is the last position established by
+    the status sequence; it is unknown when standby arrives without a known
+    preceding position.
     """
 
     state: KettleState
@@ -53,6 +55,7 @@ class KettleStatus:
     water_level_raw: int | None
     keep_warm_remaining_min: int | None
     state_code: int | None = None
+    on_base: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)

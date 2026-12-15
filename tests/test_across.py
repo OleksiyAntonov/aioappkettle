@@ -158,9 +158,29 @@ def test_parse_status_keep_warm_rounds_up() -> None:
     assert status.keep_warm_remaining_min == 2
 
 
+def test_parse_status_standby_requires_position_context() -> None:
+    content = bytes.fromhex("00020000146400000000")
+    unknown = parse_status(content)
+    assert unknown.state is KettleState.STANDBY
+    assert unknown.on_base is None
+    assert unknown.temperature_c is None
+    assert unknown.water_level_raw is None
+
+    seated = parse_status(content, previous_on_base=True)
+    assert seated.on_base is True
+    assert seated.temperature_c == 20
+    assert seated.water_level_raw == 0
+
+    removed = parse_status(content, previous_on_base=False)
+    assert removed.on_base is False
+    assert removed.temperature_c is None
+    assert removed.water_level_raw is None
+
+
 def test_parse_status_off_base_hides_readings() -> None:
     status = parse_status(bytes.fromhex("00000000106400000000"))
     assert status.state is KettleState.OFF_BASE
+    assert status.on_base is False
     assert status.temperature_c is None
     assert status.water_level_raw is None
 
@@ -169,6 +189,7 @@ def test_parse_status_needs_reseat() -> None:
     """Code 1 is shown as "000" on the base after power-on (owner observation)."""
     status = parse_status(bytes.fromhex("00010000106401A6"))
     assert status.state is KettleState.NEEDS_RESEAT
+    assert status.on_base is True
     assert status.state_code == 1
     assert status.temperature_c == 16
     assert status.water_level_raw is None
@@ -178,5 +199,11 @@ def test_parse_status_unknown_state_and_short_block() -> None:
     unknown = parse_status(bytes.fromhex("00070000106401A6"))
     assert unknown.state is KettleState.UNKNOWN
     assert unknown.state_code == 7
+    assert unknown.on_base is None
+    assert unknown.temperature_c is None
+    assert unknown.water_level_raw is None
+    unknown_after_removal = parse_status(bytes.fromhex("00070000106401A6"), previous_on_base=False)
+    assert unknown_after_removal.on_base is False
+    assert unknown_after_removal.temperature_c is None
     with pytest.raises(AppKettleProtocolError, match="short"):
         parse_status(b"\x00")

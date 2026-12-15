@@ -13,6 +13,13 @@ The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+- Preserve confirmed off-base position through standby, hiding stale
+  temperature and water-level readings until a seated state is reported.
+- Add `KettleStatus.on_base` (`True`, `False` or `None` when unknown).
+- Reject boil while the kettle is confirmed off the base.
+
 ## [0.1.3] - 2026-12-15
 
 - Add installation and usage manuals and link them from the package README.

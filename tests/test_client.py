@@ -265,9 +265,79 @@ async def test_get_status(serve: Any) -> None:
     async with await _client(serve, kettle) as client:
         status = await client.async_get_status()
     assert status.state is KettleState.HEATING
+    assert status.on_base is True
     assert status.water_level_raw == 0x229
     assert kettle.keep_connect == [b"##000bKeepConnect&&"]
     assert kettle.requests == [("36", b"")]
+
+
+def test_status_sequence_keeps_off_base_through_standby_until_reseated() -> None:
+    """FR-LIB-004: standby after removal keeps readings unknown until reseating."""
+    client = AppKettleClient("127.0.0.1", "123")
+
+    off_base = client._parse_status(OFF_BASE_STATUS)
+    assert off_base.on_base is False
+
+    removed_standby = client._parse_status(STANDBY_STATUS)
+    assert removed_standby.state is KettleState.STANDBY
+    assert removed_standby.on_base is False
+    assert removed_standby.temperature_c is None
+    assert removed_standby.water_level_raw is None
+
+    empty_ready = client._parse_status(bytes.fromhex("00030000206400000000"))
+    assert empty_ready.state is KettleState.READY
+    assert empty_ready.on_base is True
+    assert empty_ready.temperature_c == 32
+    assert empty_ready.water_level_raw == 0
+
+    seated_standby = client._parse_status(STANDBY_STATUS)
+    assert seated_standby.on_base is True
+    assert seated_standby.temperature_c == 20
+    assert seated_standby.water_level_raw == 0
+
+
+async def test_persistent_status_pushes_keep_base_position_context(serve: Any) -> None:
+    """FR-LIB-004: pushed code 2 retains the position from prior status frames."""
+    updates = []
+    received = asyncio.Event()
+    errors = []
+    statuses = [
+        OFF_BASE_STATUS,
+        STANDBY_STATUS,
+        bytes.fromhex("00030000206400000000"),
+    ]
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(across_frame("A4", b"\x00"))
+        await writer.drain()
+        for content in statuses:
+            writer.write(across_frame("36", content))
+        await writer.drain()
+        await reader.read()
+        writer.close()
+
+    def on_status(status: Any) -> None:
+        updates.append(status)
+        if len(updates) == len(statuses):
+            received.set()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler))
+    async with client:
+        await client.async_connect(on_status, errors.append)
+        await asyncio.wait_for(received.wait(), 1)
+
+    assert [status.state for status in updates] == [
+        KettleState.OFF_BASE,
+        KettleState.STANDBY,
+        KettleState.READY,
+    ]
+    assert [status.on_base for status in updates] == [False, False, True]
+    assert updates[1].temperature_c is None
+    assert updates[1].water_level_raw is None
+    assert updates[2].temperature_c == 32
+    assert updates[2].water_level_raw == 0
+    assert errors == []
 
 
 @pytest.mark.parametrize("persistent", [False, True])
@@ -382,6 +452,16 @@ async def test_boil_off_base_is_refused(serve: Any) -> None:
     kettle = FakeKettle({"36": OFF_BASE_STATUS})
     with pytest.raises(AppKettleCommandRejectedError, match="base"):
         await (await _client(serve, kettle)).async_boil(100)
+    assert [api for api, _ in kettle.requests] == ["36"]
+
+
+async def test_boil_after_off_base_standby_is_refused(serve: Any) -> None:
+    kettle = FakeKettle({"36": STANDBY_STATUS})
+    client = await _client(serve, kettle)
+    client._parse_status(OFF_BASE_STATUS)
+
+    with pytest.raises(AppKettleCommandRejectedError, match="base"):
+        await client.async_boil(100)
     assert [api for api, _ in kettle.requests] == ["36"]
 
 
