@@ -45,5 +45,6 @@ unsupported-commands
 requirements/index
 design
 live-verification
+development
 versioning
 ```

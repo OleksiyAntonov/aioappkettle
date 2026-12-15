@@ -161,45 +161,5 @@ settings in sync with the workflows:
 GitHub's environment rule accepts any matching tag; the workflows' tag
 check enforces that only the latest release tag on `main` is published.
 
-## Protect main and use dev
-
-After the release, configure this yourself under *Settings → Rules → Rulesets
-→ New branch ruleset*:
-
-1. Make the ruleset **Active**, target exactly `main`, and leave the bypass
-   list empty if all changes, including your own, must go through a PR.
-2. Enable **Require a pull request before merging**, **Require status checks
-   to pass**, **Block force pushes** and **Restrict deletions**. Make the
-   CI jobs `lint`, `test`, `build`, and the `Build documentation` job required.
-   Select the checks as shown on a recent PR. Enable the up-to-date branch
-   check.
-3. If you have an independent reviewer, require at least one approval.
-   For solo development, use zero required approvals: GitHub does not count
-   the author's own approval. The PR and passing checks are still required.
-4. Leave **Allow merge commits** enabled under *Settings → General → Pull
-   Requests* so the persistent `dev` branch can be fast-forwarded after
-   merging. Keep `main` the default branch.
-
-Create `dev` from the released `main`:
-
-```bash
-git switch main
-git pull --ff-only origin main
-git switch -c dev
-git push -u origin dev
-```
-
-Work locally on `dev`, push changes to `origin/dev`, and open a PR with base
-`main` and compare `dev`. Merge it with **Create a merge commit**. Do not
-delete the `dev` branch; turn off automatic head branch deletion for this
-workflow. After merging, update `dev`:
-
-```bash
-git switch dev
-git fetch origin
-git merge --ff-only origin/main
-git push
-```
-
-The PR merge does not publish. Only tag a checked commit on `main` when
-you intend to publish a new package and its documentation.
+For the protected-branch, persistent `dev` branch, and pull-request workflow,
+see the [development workflow](development.md).
