@@ -161,9 +161,18 @@ position. A caller can seed the position with `AppKettleClient(on_base=...)`,
 for example after a restart shorter than the base's standby delay; the seed
 is treated like a confirmed position until a status establishes one. With no
 preceding or seeded position, standby position and its measurements remain
-unknown. Unknown state codes do not change the last confirmed position,
-but their measurements remain unknown. In needs re-seat, the temperature
-remains available but the potentially unreliable level is hidden.
+unknown. Each status frame is decoded once, in receive order, by the session
+reader, whichever exchange consumes it: the first frame after `KeepConnect`,
+frames skipped while awaiting another reply and pushed frames all count, and
+a persistent request reuses the reader's decoded status. Frames from another
+kettle (an unverified IMEI read) never change position. Position holds only
+within one continuous session: it is forgotten when a standalone exchange
+ends or a persistent session closes or fails, because the kettle may be lifted
+while no status arrives; the next session starts unknown, and a constructor
+seed applies only until the first session ends. Unknown state codes do not
+change the last confirmed position, but their measurements remain unknown.
+In needs re-seat, the temperature remains available but the potentially
+unreliable level is hidden.
 
 ### 3.3 Discovery (implemented, layout observed)
 
@@ -302,7 +311,9 @@ written; a later frame with another IMEI ends the persistent session.
 reuses a connected persistent session.
 
 **Commands (FR-LIB-005).** Boil validates its ranges before connecting
-(SR-008), reads the status in the same session, refuses off the base, wakes
+(SR-008), reads the status in the same session, refuses off the base
+according to the newest received status (a push after the reply included),
+wakes
 the kettle (API 41) unless it is heating or keeping warm and then sends
 API 39. A NACK raises `AppKettleCommandRejectedError` with the API name and
 raw reply content, without discarding a healthy session. Standalone keep-warm

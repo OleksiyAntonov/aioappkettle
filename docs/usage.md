@@ -46,7 +46,9 @@ it. To keep readings across a short restart, pass the position you confirmed
 just before as `AppKettleClient(..., on_base=True)`. Only do so when the
 restart was shorter than the base's standby delay (about 180 s observed):
 otherwise the kettle may have been lifted meanwhile and the readings would be
-stale.
+stale. The position holds only within one session: standalone calls and a
+reconnected persistent session start unknown again; the seed applies only
+until the first session ends.
 Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain (see [Network requirements](#network-requirements)).
 Enable the `aioappkettle` logger at debug level for troubleshooting;

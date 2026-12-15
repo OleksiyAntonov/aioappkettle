@@ -205,5 +205,9 @@ def test_parse_status_unknown_state_and_short_block() -> None:
     unknown_after_removal = parse_status(bytes.fromhex("00070000106401A6"), previous_on_base=False)
     assert unknown_after_removal.on_base is False
     assert unknown_after_removal.temperature_c is None
+    unknown_on_base = parse_status(bytes.fromhex("00070000106401A6"), previous_on_base=True)
+    assert unknown_on_base.on_base is True
+    assert unknown_on_base.temperature_c is None
+    assert unknown_on_base.water_level_raw is None
     with pytest.raises(AppKettleProtocolError, match="short"):
         parse_status(b"\x00")

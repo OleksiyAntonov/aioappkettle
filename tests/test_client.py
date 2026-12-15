@@ -358,6 +358,133 @@ async def test_persistent_status_pushes_keep_base_position_context(serve: Any) -
     assert errors == []
 
 
+def _scripted_kettle(
+    first: bytes, replies: dict[str, list[bytes]]
+) -> Callable[[asyncio.StreamReader, asyncio.StreamWriter], Coroutine[Any, Any, None]]:
+    """Send ``first`` after KeepConnect, then the frames listed per request API."""
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(first)
+        await writer.drain()
+        try:
+            while True:
+                request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
+                writer.write(b"".join(replies.get(request.api, [])))
+                await writer.drain()
+        except asyncio.IncompleteReadError:
+            writer.close()
+
+    return handler
+
+
+async def test_off_base_in_ready_frame_is_tracked(serve: Any) -> None:
+    """FR-LIB-004: an OFF_BASE status consumed as the ready frame sets the position."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("36", OFF_BASE_STATUS), {"36": [across_frame("36", STANDBY_STATUS)]}
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+
+    status = await client.async_get_status()
+
+    assert status.state is KettleState.STANDBY
+    assert status.on_base is False
+    assert status.temperature_c is None
+
+
+async def test_status_while_awaiting_another_api_is_tracked(serve: Any) -> None:
+    """FR-LIB-004: a status skipped by a request for another API still counts."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"3A": [across_frame("36", OFF_BASE_STATUS), across_frame("3A", ACK)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+
+    await client.async_stop()
+
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert [event.data["on_base"] for event in events if event.event == "status"] == [False]
+
+
+async def test_buffered_off_base_after_status_reply_refuses_boil(serve: Any) -> None:
+    """FR-LIB-004/005: a push received after the reply is applied once and checked."""
+    updates: list[Any] = []
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"36": [across_frame("36", READY_60_STATUS) + across_frame("36", OFF_BASE_STATUS)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    async with client:
+        await client.async_connect(updates.append, lambda _err: None)
+        with pytest.raises(AppKettleCommandRejectedError, match="base"):
+            await client.async_boil(100)
+
+    assert [status.state for status in updates] == [KettleState.READY, KettleState.OFF_BASE]
+    assert [status.on_base for status in updates] == [True, False]
+
+
+async def test_status_reply_is_not_decoded_twice(serve: Any) -> None:
+    """FR-LIB-004: a persistent status request reuses the listener's decoded reply."""
+    updates: list[Any] = []
+    port = await serve(
+        _scripted_kettle(
+            across_frame("36", OFF_BASE_STATUS),
+            {"36": [across_frame("36", STANDBY_STATUS) + across_frame("36", READY_60_STATUS)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    async with client:
+        await client.async_connect(updates.append, lambda _err: None)
+        status = await client.async_get_status()
+
+    assert status.state is KettleState.STANDBY
+    assert status.on_base is False
+    assert [item.state for item in updates] == [KettleState.STANDBY, KettleState.READY]
+
+
+async def test_position_is_forgotten_when_continuity_ends(serve: Any) -> None:
+    """FR-LIB-004: a standalone session or a lost persistent session ends the position."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("36", OFF_BASE_STATUS), {"36": [across_frame("36", OFF_BASE_STATUS)]}
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    assert (await client.async_get_status()).on_base is False
+    assert client._on_base is None
+
+    disconnected = asyncio.Event()
+
+    async def drop(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(across_frame("36", OFF_BASE_STATUS))
+        await writer.drain()
+        writer.close()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(drop), timeout=2)
+    await client.async_connect(lambda _status: None, lambda _err: disconnected.set())
+    await asyncio.wait_for(disconnected.wait(), 1)
+    assert client._on_base is None
+    await client.async_disconnect()
+
+
+async def test_status_from_another_kettle_does_not_change_position(serve: Any) -> None:
+    """FR-LIB-004/011: an unverified session ignores another kettle's status."""
+    port = await serve(_scripted_kettle(across_frame("36", OFF_BASE_STATUS, imei="999"), {}))
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+
+    assert await client.async_read_imei() == "999"
+    assert client._on_base is True
+
+
 @pytest.mark.parametrize("persistent", [False, True])
 async def test_protocol_events_are_passive_and_private(serve: Any, persistent: bool) -> None:
     kettle = FakeKettle({"33": b"\xc8\x07private", "42": b"\x00"})
@@ -475,8 +602,9 @@ async def test_boil_off_base_is_refused(serve: Any) -> None:
 
 async def test_boil_after_off_base_standby_is_refused(serve: Any) -> None:
     kettle = FakeKettle({"36": STANDBY_STATUS})
-    client = await _client(serve, kettle)
-    client._parse_status(OFF_BASE_STATUS)
+    client = AppKettleClient(
+        "127.0.0.1", "123", port=await serve(kettle.handler), timeout=2, on_base=False
+    )
 
     with pytest.raises(AppKettleCommandRejectedError, match="base"):
         await client.async_boil(100)

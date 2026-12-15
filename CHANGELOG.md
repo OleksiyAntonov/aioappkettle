@@ -13,11 +13,18 @@ The format follows
 
 ## [Unreleased]
 
-## [0.2.1] - 2026-12-16
+## [0.3.0] - 2026-12-16
 
 - Add the `AppKettleClient(..., on_base=...)` option to seed a recently
   confirmed base position, so that standby after a short restart keeps its
   readings; a status that establishes position replaces it.
+- Track base position from every status frame exactly once, in receive order,
+  including the session's first frame and statuses received while waiting
+  for another reply; frames from another kettle are ignored.
+- Forget the base position when a session ends (standalone exchange, closed
+  or lost persistent session), so a new session starts unknown unless seeded.
+- Refuse boil when the newest received status shows the kettle off its base,
+  including a status pushed right after the status reply.
 
 ## [0.2.0] - 2026-12-15
 

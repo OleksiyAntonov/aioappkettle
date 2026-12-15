@@ -119,6 +119,9 @@ class _Session:
         self._pending: list[bytes] = []
         self._verify_identity = verify_identity
         self.reported_imei: str | None = None
+        # Newest status received on this session, decoded once per frame in
+        # receive order (FR-LIB-004).
+        self.latest_status: KettleStatus | None = None
 
     def _check_identity(self, imei: object) -> None:
         """Remember the IMEI the kettle reports and reject another kettle (FR-LIB-011)."""
@@ -128,8 +131,13 @@ class _Session:
         if self._verify_identity and imei != self._client.imei:
             raise AppKettleIdentityError(imei)
 
-    async def _async_next_reply(self) -> AcrossReply:
-        """Return the next frame that carries decodable Across data."""
+    async def _async_next_reply(self) -> tuple[AcrossReply, KettleStatus | None]:
+        """Return the next decodable Across frame and, for API 36, its status.
+
+        Every identity-validated status frame updates the base position
+        exactly once, in receive order, whichever caller consumes it; frames
+        from another kettle never do (FR-LIB-004, FR-LIB-011).
+        """
         while True:
             while self._pending:
                 frame = self._pending.pop(0)
@@ -142,7 +150,8 @@ class _Session:
                         self._record_protocol("malformed_frame", layer="outer")
                     _LOGGER.debug("Ignoring malformed kettle frame", exc_info=True)
                     continue
-                self._check_identity(payload.get("imei"))
+                imei = payload.get("imei")
+                self._check_identity(imei)
                 data3 = payload.get("data3")
                 if not isinstance(data3, str):
                     continue
@@ -159,7 +168,23 @@ class _Session:
                     content_bytes=len(reply.content),
                     acknowledgement=reply.content[0] if reply.content else None,
                 )
-                return reply
+                status = None
+                if reply.api == Api.GET_STATUS and (
+                    self._verify_identity or imei == self._client.imei
+                ):
+                    status = self._client._parse_status(reply.content)  # noqa: SLF001
+                    self.latest_status = status
+                    self._record_protocol(
+                        "status",
+                        state=status.state.value,
+                        state_code=status.state_code,
+                        on_base=status.on_base,
+                        temperature_c=status.temperature_c,
+                        target_temperature_c=status.target_temperature_c,
+                        water_level_raw=status.water_level_raw,
+                        keep_warm_remaining_min=status.keep_warm_remaining_min,
+                    )
+                return reply, status
             chunk = await self._reader.read(_READ_CHUNK)
             if not chunk:
                 self._record_protocol("peer_closed")
@@ -188,6 +213,18 @@ class _Session:
 
     async def async_request(self, api: Api, content: bytes = b"") -> AcrossReply:
         """Send one request and return its reply; a command NACK raises."""
+        return (await self._async_exchange(api, content))[0]
+
+    async def async_request_status(self) -> KettleStatus:
+        """Request API 36 and return the status decoded from its reply."""
+        status = (await self._async_exchange(Api.GET_STATUS))[1]
+        if status is None:  # pragma: no cover - verified sessions always decode
+            raise AppKettleProtocolError("Kettle status reply could not be attributed")
+        return status
+
+    async def _async_exchange(
+        self, api: Api, content: bytes = b""
+    ) -> tuple[AcrossReply, KettleStatus | None]:
         serial = self._client.next_serial()
         payload = {
             "app_cmd": APP_CMD_ACROSS,
@@ -200,7 +237,7 @@ class _Session:
         await self._writer.drain()
         self._record_protocol("request_sent", api=api.value, serial=serial)
         while True:
-            reply = await self._async_next_reply()
+            reply, status = await self._async_next_reply()
             _log_received(reply)
             if reply.api != api.value or (api is Api.SET_NAME and reply.serial != serial):
                 continue
@@ -211,7 +248,7 @@ class _Session:
                     api=api.name,
                     reply_content=reply.content,
                 )
-            return reply
+            return reply, status
 
 
 class _PushSession(_Session):
@@ -228,7 +265,9 @@ class _PushSession(_Session):
         super().__init__(client, reader, writer)
         self.on_status = on_status
         self.on_disconnect = on_disconnect
-        self._waiter: tuple[Api, int, asyncio.Future[AcrossReply]] | None = None
+        self._waiter: (
+            tuple[Api, int, asyncio.Future[tuple[AcrossReply, KettleStatus | None]]] | None
+        ) = None
         self._task: asyncio.Task[None] | None = None
         self._failure: AppKettleError | None = None
         # Commands sent on this session whose reply did not arrive in time. A
@@ -250,20 +289,9 @@ class _PushSession(_Session):
         try:
             while True:
                 async with asyncio.timeout_at(deadline):
-                    reply = await self._async_next_reply()
+                    reply, status = await self._async_next_reply()
                 _log_received(reply)
-                if reply.api == Api.GET_STATUS:
-                    status = self._client._parse_status(reply.content)  # noqa: SLF001
-                    self._record_protocol(
-                        "status",
-                        state=status.state.value,
-                        state_code=status.state_code,
-                        on_base=status.on_base,
-                        temperature_c=status.temperature_c,
-                        target_temperature_c=status.target_temperature_c,
-                        water_level_raw=status.water_level_raw,
-                        keep_warm_remaining_min=status.keep_warm_remaining_min,
-                    )
+                if status is not None:
                     deadline = loop.time() + self._client.push_timeout
                     self.on_status(status)
                 if reply.api in self.unanswered:
@@ -277,7 +305,7 @@ class _PushSession(_Session):
                 ):
                     future = self._waiter[2]
                     if not future.done():
-                        future.set_result(reply)
+                        future.set_result((reply, status))
         except TimeoutError:
             self._record_protocol("status_timeout", timeout_s=self._client.push_timeout)
             self.fail(AppKettleTimeoutError("No kettle status within the push timeout"))
@@ -294,6 +322,7 @@ class _PushSession(_Session):
             return
         _LOGGER.debug("Kettle session invalidated: %s", error)
         self._failure = error
+        self._client._forget_position()  # noqa: SLF001
         self._record_protocol("session_failed", error_type=type(error).__name__)
         self._writer.close()
         if self._waiter is not None and not self._waiter[2].done():
@@ -303,6 +332,7 @@ class _PushSession(_Session):
     async def close(self) -> None:
         """Cancel the reader and release the socket without reconnecting."""
         self._record_protocol("session_closed")
+        self._client._forget_position()  # noqa: SLF001
         if self._task is not None:
             self._task.cancel()
             with suppress(asyncio.CancelledError):
@@ -313,7 +343,9 @@ class _PushSession(_Session):
         except OSError:
             _LOGGER.debug("Error closing kettle connection", exc_info=True)
 
-    async def async_request(self, api: Api, content: bytes = b"") -> AcrossReply:
+    async def _async_exchange(
+        self, api: Api, content: bytes = b""
+    ) -> tuple[AcrossReply, KettleStatus | None]:
         if not self.connected:
             raise self._failure or AppKettleConnectionError("Kettle is disconnected")
         if api.value in self.unanswered:
@@ -322,7 +354,9 @@ class _PushSession(_Session):
             error = AppKettleConnectionError(f"Earlier {api.name} request is unanswered")
             self.fail(error)
             raise error
-        future: asyncio.Future[AcrossReply] = asyncio.get_running_loop().create_future()
+        future: asyncio.Future[tuple[AcrossReply, KettleStatus | None]] = (
+            asyncio.get_running_loop().create_future()
+        )
         serial = self._client.next_serial()
         self._waiter = (api, serial, future)
         try:
@@ -339,7 +373,7 @@ class _PushSession(_Session):
             )
             await self._writer.drain()
             self._record_protocol("request_sent", api=api.value, serial=serial)
-            reply = await future
+            reply, status = await future
             if api is not Api.GET_STATUS and not reply.accepted:
                 self._record_protocol("request_rejected", api=api.value)
                 raise AppKettleCommandRejectedError(
@@ -347,7 +381,7 @@ class _PushSession(_Session):
                     api=api.name,
                     reply_content=reply.content,
                 )
-            return reply
+            return reply, status
         finally:
             if future.done() and not future.cancelled():
                 future.exception()
@@ -401,6 +435,14 @@ class AppKettleClient:
         if status.on_base is not None:
             self._on_base = status.on_base
         return status
+
+    def _forget_position(self) -> None:
+        """Drop the base position when session continuity ends (FR-LIB-004).
+
+        The kettle may have been lifted while no status was received, so a
+        new session starts unknown unless the caller seeds it again.
+        """
+        self._on_base = None
 
     def set_protocol_queue(self, queue: asyncio.Queue[ProtocolEvent] | None) -> None:
         """Attach/detach a non-blocking event queue without changing kettle traffic.
@@ -571,6 +613,7 @@ class AppKettleClient:
                         await session.async_ready()
                         yield session
                     finally:
+                        self._forget_position()
                         writer.close()
                         await writer.wait_closed()
             except TimeoutError as err:
@@ -688,8 +731,7 @@ class AppKettleClient:
     async def async_get_status(self) -> KettleStatus:
         """Read the current kettle status (API 36)."""
         async with self._async_session() as session:
-            reply = await session.async_request(Api.GET_STATUS)
-        return self._parse_status(reply.content)
+            return await session.async_request_status()
 
     async def async_get_device_info_raw(self) -> bytes:
         """Read API 33's uninterpreted reply content, including its acknowledgement.
@@ -724,7 +766,9 @@ class AppKettleClient:
             "keep_warm_min", keep_warm_min, MIN_KEEP_WARM_MIN, MAX_KEEP_WARM_MIN
         )
         async with self._async_session((Api.KETTLE_ON, Api.START_BOIL)) as session:
-            status = self._parse_status((await session.async_request(Api.GET_STATUS)).content)
+            replied = await session.async_request_status()
+            # A status pushed after the reply is newer than the reply itself.
+            status = session.latest_status or replied
             if status.on_base is False:
                 raise AppKettleCommandRejectedError("Kettle is not on its base")
             if status.state not in _ACTIVE_STATES:
@@ -739,7 +783,8 @@ class AppKettleClient:
         """Check status and start keep-warm (API 4A), without wake or fallback."""
         duration = _validate_range("keep_warm_min", keep_warm_min, 1, MAX_KEEP_WARM_MIN)
         async with self._async_session((Api.START_KEEP_WARM,)) as session:
-            status = self._parse_status((await session.async_request(Api.GET_STATUS)).content)
+            replied = await session.async_request_status()
+            status = session.latest_status or replied
             if status.state is KettleState.STANDBY:
                 raise AppKettleCommandRejectedError(
                     "Keep-warm is unavailable in standby",
