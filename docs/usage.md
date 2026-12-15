@@ -38,6 +38,15 @@ asyncio.run(main())
 
 The kettle accepts a single TCP client: disconnect other controllers before
 using the library.
+
+Standby (code 2) does not report whether the kettle is on its base; the
+client keeps the last confirmed position. A new client starts with an unknown
+position, so standby temperature and level stay `None` until a status confirms
+it. To keep readings across a short restart, pass the position you confirmed
+just before as `AppKettleClient(..., on_base=True)`. Only do so when the
+restart was shorter than the base's standby delay (about 180 s observed):
+otherwise the kettle may have been lifted meanwhile and the readings would be
+stale.
 Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain (see [Network requirements](#network-requirements)).
 Enable the `aioappkettle` logger at debug level for troubleshooting;

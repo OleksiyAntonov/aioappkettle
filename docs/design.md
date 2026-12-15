@@ -157,8 +157,11 @@ anything else unknown; the raw state code is kept. Code 2 does not establish
 base position by itself. The client remembers the last confirmed position
 across standby: after code 0, code 2 retains off-base position and hides
 temperature and level; a seated state (codes 1, 3, 4 or 5) restores on-base
-position. With no preceding position, standby position and its measurements
-remain unknown. Unknown state codes do not change the last confirmed position,
+position. A caller can seed the position with `AppKettleClient(on_base=...)`,
+for example after a restart shorter than the base's standby delay; the seed
+is treated like a confirmed position until a status establishes one. With no
+preceding or seeded position, standby position and its measurements remain
+unknown. Unknown state codes do not change the last confirmed position,
 but their measurements remain unknown. In needs re-seat, the temperature
 remains available but the potentially unreliable level is hidden.
 

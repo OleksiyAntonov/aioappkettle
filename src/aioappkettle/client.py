@@ -369,8 +369,15 @@ class AppKettleClient:
         port: int = DEFAULT_PORT,
         timeout: float = DEFAULT_TIMEOUT,
         push_timeout: float = DEFAULT_PUSH_TIMEOUT,
+        on_base: bool | None = None,
     ) -> None:
-        """Initialise the client without opening a connection."""
+        """Initialise the client without opening a connection.
+
+        ``on_base`` seeds the confirmed base position used for standby (code 2)
+        until a status establishes it (FR-LIB-004). Only pass a position the
+        caller confirmed shortly before, for example across a restart that is
+        shorter than the base's standby delay; ``None`` keeps it unknown.
+        """
         if not imei:
             raise ValueError("imei must not be empty")
         self.host = host
@@ -386,7 +393,7 @@ class AppKettleClient:
         self._remote_address: str | None = None
         self._protocol_queue: asyncio.Queue[ProtocolEvent] | None = None
         self._protocol_session = 0
-        self._on_base: bool | None = None
+        self._on_base: bool | None = on_base
 
     def _parse_status(self, content: bytes) -> KettleStatus:
         """Decode status while retaining confirmed base position across standby."""

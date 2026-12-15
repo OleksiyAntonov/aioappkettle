@@ -13,6 +13,12 @@ The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
+- Add the `AppKettleClient(..., on_base=...)` option to seed a recently
+  confirmed base position, so that standby after a short restart keeps its
+  readings; a status that establishes position replaces it.
+
 ## [0.2.0] - 2026-12-15
 
 - Preserve confirmed off-base position through standby, hiding stale

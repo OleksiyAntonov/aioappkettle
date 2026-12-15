@@ -296,6 +296,24 @@ def test_status_sequence_keeps_off_base_through_standby_until_reseated() -> None
     assert seated_standby.water_level_raw == 0
 
 
+@pytest.mark.parametrize(
+    ("on_base", "temperature_c"),
+    [(True, 20), (False, None), (None, None)],
+)
+def test_seeded_position_applies_to_standby_until_established(
+    on_base: bool | None, temperature_c: int | None
+) -> None:
+    """FR-LIB-004: a seeded position is used for standby until a status confirms one."""
+    client = AppKettleClient("127.0.0.1", "123", on_base=on_base)
+
+    standby = client._parse_status(STANDBY_STATUS)
+    assert standby.on_base is on_base
+    assert standby.temperature_c == temperature_c
+
+    assert client._parse_status(OFF_BASE_STATUS).on_base is False
+    assert client._parse_status(STANDBY_STATUS).on_base is False
+
+
 async def test_persistent_status_pushes_keep_base_position_context(serve: Any) -> None:
     """FR-LIB-004: pushed code 2 retains the position from prior status frames."""
     updates = []
