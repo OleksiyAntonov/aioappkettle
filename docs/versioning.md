@@ -11,9 +11,8 @@ Consumers should pin an exact library release (`aioappkettle==X.Y.Z`).
 ## Version location
 
 The single version source is `__version__` in
-`src/aioappkettle/__init__.py`. The package build (`pyproject.toml`), the
-documentation and the packaged `requirements.json` read it from there. The
-changelog is `CHANGELOG.md`.
+`src/aioappkettle/__init__.py`. The package build (`pyproject.toml`) and
+documentation read it from there. The changelog is `CHANGELOG.md`.
 
 Versions use [Semantic Versioning](https://semver.org/) in the form
 `MAJOR.MINOR.PATCH` without pre-release or development suffixes, starting at
@@ -60,9 +59,21 @@ released state of `main`; it publishes nothing by itself.
 
 ### Tag the release
 
-1. Bump the version (`make version-patch`, `-minor` or `-major`; skip this
-   for the initial `0.1.0`), run `make check`, then commit and push to
-   `main`.
+1. Review the [live verification record](live-verification.md) against the
+   [traceability matrix](requirements/traceability.md). If any requirement
+   lacks evidence, stop the release; tests cannot replace an outstanding
+   owner-run check. Add changelog entries, bump the version (`make
+   version-patch`, `version-minor` or `version-major`), then run:
+
+   ```bash
+   make traceability
+   make check
+   uv run python scripts/traceability.py --require-verified
+   ```
+
+   Commit the checked release candidate. Before protection is enabled, you
+   can push it to `main` yourself. Once `main` is protected, merge the change
+   into `main` by pull request and wait for its required checks.
 2. Update the local `main` and check that it equals `origin/main`:
 
    ```bash
@@ -93,13 +104,17 @@ Both publishing workflows start manually: *Actions → TestPyPI* or
 - the tag is the highest `vX.Y.Z` tag of the repository
   (`git tag --list | python scripts/versioning.py release-tag vX.Y.Z`).
 
-They then run the traceability, version and test checks and build the sdist
-and wheel.
+They then check the version and run tests. Both workflows refuse stale
+traceability output or any library requirement not marked `Verified`.
+The production workflow builds both the Python distributions and the
+documentation before publishing. The documentation title shows `vX.Y.Z`,
+which is checked against the tag. A PR or a merge to `main` may build the
+docs for validation but does not deploy them.
 
 | Workflow | Environment | Target |
 | --- | --- | --- |
 | `.github/workflows/testpypi.yml` | `testpypi` | [TestPyPI](https://test.pypi.org/project/aioappkettle/) only; no GitHub release |
-| `.github/workflows/release.yml` | `pypi` | [PyPI](https://pypi.org/project/aioappkettle/) and a GitHub release |
+| `.github/workflows/release.yml` | `pypi`, then `github-pages` | [PyPI](https://pypi.org/project/aioappkettle/), a GitHub release and [GitHub Pages](https://oleksiyantonov.github.io/aioappkettle/) |
 
 Test a tag on TestPyPI first, then publish the same tag to PyPI. Each index
 accepts a version only once; bump the version to publish again. Install a
@@ -110,6 +125,12 @@ pip install --index-url https://test.pypi.org/simple/ aioappkettle==X.Y.Z
 ```
 
 Consumers update their pin separately.
+
+After Release succeeds, verify the package on PyPI, the assets attached to
+the GitHub release, and the same `vX.Y.Z` on the documentation site. If PyPI
+succeeded but Pages or the GitHub release job failed, fix the deployment
+configuration and **re-run failed jobs** on the same Actions run. Do not start
+a fresh publish of the already uploaded version.
 
 ### Repository settings
 
@@ -131,6 +152,54 @@ settings in sync with the workflows:
    and **Restrict deletions** (keep **Restrict creations** off so you can
    still create tags, or add yourself to the bypass list). Published tags
    then cannot be moved or deleted.
+4. **GitHub Pages.** Before running the first tag-based release, set
+   *Settings → Pages → Build and deployment → Source* to **GitHub Actions**.
+   In *Settings → Environments → github-pages*, choose **Selected branches and
+   tags**, add a **Tag** rule `v*`, and remove the `main` branch rule. An
+   environment restricted to `main` blocks deployments from release tags.
 
 GitHub's environment rule accepts any matching tag; the workflows' tag
 check enforces that only the latest release tag on `main` is published.
+
+## Protect main and use dev
+
+After the release, configure this yourself under *Settings → Rules → Rulesets
+→ New branch ruleset*:
+
+1. Make the ruleset **Active**, target exactly `main`, and leave the bypass
+   list empty if all changes, including your own, must go through a PR.
+2. Enable **Require a pull request before merging**, **Require status checks
+   to pass**, **Block force pushes** and **Restrict deletions**. Make the
+   CI jobs `lint`, `test`, `build`, and the `Build documentation` job required.
+   Select the checks as shown on a recent PR. Enable the up-to-date branch
+   check.
+3. If you have an independent reviewer, require at least one approval.
+   For solo development, use zero required approvals: GitHub does not count
+   the author's own approval. The PR and passing checks are still required.
+4. Leave **Allow merge commits** enabled under *Settings → General → Pull
+   Requests* so the persistent `dev` branch can be fast-forwarded after
+   merging. Keep `main` the default branch.
+
+Create `dev` from the released `main`:
+
+```bash
+git switch main
+git pull --ff-only origin main
+git switch -c dev
+git push -u origin dev
+```
+
+Work locally on `dev`, push changes to `origin/dev`, and open a PR with base
+`main` and compare `dev`. Merge it with **Create a merge commit**. Do not
+delete the `dev` branch; turn off automatic head branch deletion for this
+workflow. After merging, update `dev`:
+
+```bash
+git switch dev
+git fetch origin
+git merge --ff-only origin/main
+git push
+```
+
+The PR merge does not publish. Only tag a checked commit on `main` when
+you intend to publish a new package and its documentation.

@@ -265,6 +265,11 @@ def main(argv: list[str] | None = None) -> int:
     """Generate or check the traceability matrix and manifest."""
     parser = argparse.ArgumentParser(description="Generate the traceability matrix.")
     parser.add_argument("--check", action="store_true", help="fail if an output is stale")
+    parser.add_argument(
+        "--require-verified",
+        action="store_true",
+        help="check outputs and fail unless every requirement is Verified",
+    )
     parser.add_argument("--dir", type=Path, default=REQUIREMENTS_DIR, help="requirements folder")
     parser.add_argument("--manifest", type=Path, default=MANIFEST_FILE, help="manifest path")
     args = parser.parse_args(argv)
@@ -274,11 +279,23 @@ def main(argv: list[str] | None = None) -> int:
     except TraceabilityError as err:
         sys.stderr.write(f"traceability: {err}\n")
         return 1
+    unverified = []
+    if args.require_verified:
+        if not requirements:
+            sys.stderr.write("traceability: no requirements to verify\n")
+            return 1
+        unverified = [
+            f"{req.req_id}: {req.status!r}"
+            for req in sorted(requirements.values(), key=_sort_key)
+            if req.status != "Verified"
+        ]
+        for item in unverified:
+            sys.stderr.write(f"traceability: release requires Verified: {item}\n")
     outputs = {
         requirements_dir / MATRIX_FILE: render(requirements),
         args.manifest: render_manifest(requirements),
     }
-    if args.check:
+    if args.check or args.require_verified:
         stale = [
             path
             for path, content in outputs.items()
@@ -286,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         ]
         for path in stale:
             sys.stderr.write(f"traceability: {path} is stale; run `make traceability`\n")
-        return 1 if stale else 0
+        return 1 if stale or unverified else 0
     for path, content in outputs.items():
         path.write_text(content, "utf-8")
     return 0

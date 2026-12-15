@@ -22,6 +22,14 @@ the Apache License 2.0.
 ```
 
 ```{toctree}
+:caption: Getting started
+:maxdepth: 2
+
+installation
+usage
+```
+
+```{toctree}
 :caption: Reference
 :maxdepth: 2
 

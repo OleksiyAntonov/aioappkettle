@@ -48,8 +48,9 @@ content while the kettle was ready at 19 °C. One attempt timed out; a later
 attempt returned an API 33 reply beginning with `C8`. Its Across length and
 checksum were not checked. The owner confirmed that the second and third
 length-prefixed fields match the Wi-Fi name and MCU firmware version; the
-fifth matches the owner's 2400 W nominal rating. The Wi-Fi version, other
-fields and the new library implementation are not verified.
+fifth matches the owner's 2400 W nominal rating. That diagnostic alone did not
+verify the Wi-Fi version, other fields or the library implementation. See
+FR-LIB-017 in the evidence table below for the subsequent integration run.
 No device identifiers, network names or raw captures are reproduced here.
 
 On 2026-12-13 at 14:27:37–14:27:38 CET, the owner-run schedule diagnostic
@@ -270,8 +271,8 @@ The write and one exact discovery read-back after the diagnostic's one-second
 settling interval share the client lock. Errors remain explicit, and no write
 is retried or restored. Name payloads and replies are redacted in debug logs;
 protocol events retain metadata only. Other command prefixes and reply matching
-are unchanged. The application name API and the HA text entity still require
-owner-run live verification; private diagnostic evidence is not that test.
+are unchanged. The private diagnostic alone did not verify the library name
+API or HA text entity; see FR-LIB-019 below for the subsequent integration run.
 
 After these checks, a separate owner-run write restored the selected original
 unprefixed ASCII AP name with a matching `C8` and exact discovery read-back.

@@ -44,7 +44,7 @@ autodoc_member_order = "bysource"
 autodoc_typehints = "description"
 
 html_theme = "furo"
-html_title = "aioappkettle"
+html_title = f"aioappkettle v{release}"
 html_show_sourcelink = False
 html_copy_source = False
 html_static_path = ["_static"]

@@ -104,8 +104,12 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
 10. **Documentation site.** Write documentation in MyST Markdown, not RST
     (autodoc only inside `eval-rst`). `make docs` must build without
     warnings; fix broken links and anchors instead of suppressing them.
-    New pages must be added to a toctree in `docs/index.md`. Pages deploy
-    only from `main`.
+    New pages must be added to a toctree in `docs/index.md`. Keep the root
+    README compact with direct links to the project's published installation
+    and usage manuals. PR and main builds validate docs but never deploy.
+    Only the production Release workflow deploys Pages, from the same
+    validated tag as the package and only after PyPI succeeds. The visible
+    site title includes that release version (`vX.Y.Z`).
 11. **Versioning.** `__version__` in `src/aioappkettle/__init__.py` is the
     single `MAJOR.MINOR.PATCH` version without suffixes. Never edit the
     version or release sections by hand: use the `make version-*` targets,
@@ -116,3 +120,7 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
     the PyPI and TestPyPI workflows start manually and run only from the
     highest `vX.Y.Z` tag, which must be on `main` and equal `__version__`
     (`scripts/versioning.py release-tag`).
+    Public release requires fresh traceability outputs and every library
+    requirement marked exactly `Verified` against recorded evidence
+    (`scripts/traceability.py --require-verified`); routine CI may check
+    work in progress without requiring all statuses to be `Verified`.

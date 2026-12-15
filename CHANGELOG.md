@@ -13,6 +13,11 @@ The format follows
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-15
+
+- Add installation and usage manuals and link them from the package README.
+- Publish version-labelled documentation from the same tag as the PyPI release.
+
 ## [0.1.2] - 2026-12-14
 
 - Mark the package as Beta.

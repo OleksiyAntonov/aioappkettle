@@ -33,6 +33,21 @@ def test_committed_outputs_are_current() -> None:
     assert traceability.main(["--check"]) == 0
 
 
+def test_release_requires_all_statuses_verified(
+    req_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    functional = req_dir / "functional.md"
+    text = functional.read_text("utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| FR-LIB-001 | The"))
+    fields = row.split("|")
+    fields[-3] = " Implemented "
+    functional.write_text(text.replace(row, "|".join(fields)), "utf-8")
+    assert traceability.main(_args(req_dir)) == 0
+    assert traceability.main(_args(req_dir, "--check")) == 0
+    assert traceability.main(_args(req_dir, "--require-verified")) == 1
+    assert "FR-LIB-001: 'Implemented'" in capsys.readouterr().err
+
+
 def test_rationale_class_only_marks_requirement_column() -> None:
     def row(*values: str) -> nodes.row:
         return nodes.row("", *(nodes.entry("", nodes.paragraph(text=value)) for value in values))

@@ -30,7 +30,7 @@ jobs:
             exit 1
           fi
           git tag --list | uv run python scripts/versioning.py release-tag "$GITHUB_REF_NAME"
-      - run: uv run python scripts/traceability.py --check
+      - run: uv run python scripts/traceability.py --require-verified
       - run: uv run python scripts/versioning.py check
       - run: uv run pytest
       - run: uv build
