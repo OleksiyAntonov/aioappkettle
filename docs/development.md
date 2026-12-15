@@ -8,7 +8,7 @@ SPDX-License-Identifier: Apache-2.0
 Develop on the persistent `dev` branch and merge reviewed, checked changes
 into the protected default branch, `main`, through a pull request. Merging a
 pull request does not publish the package or documentation; publication is a
-separate, tag-triggered release process described in
+separate release process, started manually from a release tag, described in
 [Versioning and releases](versioning.md).
 
 ## Branch workflow
