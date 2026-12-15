@@ -253,11 +253,12 @@ class _PushSession(_Session):
                     reply = await self._async_next_reply()
                 _log_received(reply)
                 if reply.api == Api.GET_STATUS:
-                    status = parse_status(reply.content)
+                    status = self._client._parse_status(reply.content)  # noqa: SLF001
                     self._record_protocol(
                         "status",
                         state=status.state.value,
                         state_code=status.state_code,
+                        on_base=status.on_base,
                         temperature_c=status.temperature_c,
                         target_temperature_c=status.target_temperature_c,
                         water_level_raw=status.water_level_raw,
@@ -385,6 +386,14 @@ class AppKettleClient:
         self._remote_address: str | None = None
         self._protocol_queue: asyncio.Queue[ProtocolEvent] | None = None
         self._protocol_session = 0
+        self._on_base: bool | None = None
+
+    def _parse_status(self, content: bytes) -> KettleStatus:
+        """Decode status while retaining confirmed base position across standby."""
+        status = parse_status(content, previous_on_base=self._on_base)
+        if status.on_base is not None:
+            self._on_base = status.on_base
+        return status
 
     def set_protocol_queue(self, queue: asyncio.Queue[ProtocolEvent] | None) -> None:
         """Attach/detach a non-blocking event queue without changing kettle traffic.
@@ -673,7 +682,7 @@ class AppKettleClient:
         """Read the current kettle status (API 36)."""
         async with self._async_session() as session:
             reply = await session.async_request(Api.GET_STATUS)
-        return parse_status(reply.content)
+        return self._parse_status(reply.content)
 
     async def async_get_device_info_raw(self) -> bytes:
         """Read API 33's uninterpreted reply content, including its acknowledgement.
@@ -708,8 +717,8 @@ class AppKettleClient:
             "keep_warm_min", keep_warm_min, MIN_KEEP_WARM_MIN, MAX_KEEP_WARM_MIN
         )
         async with self._async_session((Api.KETTLE_ON, Api.START_BOIL)) as session:
-            status = parse_status((await session.async_request(Api.GET_STATUS)).content)
-            if status.state is KettleState.OFF_BASE:
+            status = self._parse_status((await session.async_request(Api.GET_STATUS)).content)
+            if status.on_base is False:
                 raise AppKettleCommandRejectedError("Kettle is not on its base")
             if status.state not in _ACTIVE_STATES:
                 await session.async_request(Api.KETTLE_ON)
@@ -723,7 +732,7 @@ class AppKettleClient:
         """Check status and start keep-warm (API 4A), without wake or fallback."""
         duration = _validate_range("keep_warm_min", keep_warm_min, 1, MAX_KEEP_WARM_MIN)
         async with self._async_session((Api.START_KEEP_WARM,)) as session:
-            status = parse_status((await session.async_request(Api.GET_STATUS)).content)
+            status = self._parse_status((await session.async_request(Api.GET_STATUS)).content)
             if status.state is KettleState.STANDBY:
                 raise AppKettleCommandRejectedError(
                     "Keep-warm is unavailable in standby",

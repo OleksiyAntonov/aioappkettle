@@ -171,13 +171,15 @@ def build_boil_content(target_temperature_c: int, keep_warm_min: int) -> bytes:
     return bytes([0, target_temperature_c, keep_warm_min, 0, 0])
 
 
-def parse_status(content: bytes) -> KettleStatus:
+def parse_status(content: bytes, *, previous_on_base: bool | None = None) -> KettleStatus:
     """Decode a status block, with or without a leading acknowledgement byte.
 
     Layout: pad, state, keep-warm seconds (2), temperature, target
     temperature, raw water level (2), pad (2). Off the base, temperature and
     water level are unknown (SR-006). The water level is also unknown while
     the kettle needs reseating and is not in millilitres (design §3.3).
+    Standby does not establish base position: callers may pass the previous
+    confirmed position, otherwise temperature and water level remain unknown.
     """
     if len(content) == _STATUS_LENGTH + 1 and content[0] == ACK_OK:
         content = content[1:]
@@ -185,16 +187,31 @@ def parse_status(content: bytes) -> KettleStatus:
         raise AppKettleProtocolError("Status block is too short")
     state = _STATES.get(content[1], KettleState.UNKNOWN)
     keep_warm_s = int.from_bytes(content[2:4], "big")
-    on_base = state is not KettleState.OFF_BASE
+    on_base: bool | None
+    if state is KettleState.OFF_BASE:
+        on_base = False
+    elif state in {
+        KettleState.NEEDS_RESEAT,
+        KettleState.READY,
+        KettleState.HEATING,
+        KettleState.KEEP_WARM,
+    }:
+        on_base = True
+    elif state in {KettleState.STANDBY, KettleState.UNKNOWN}:
+        on_base = previous_on_base
+    else:
+        on_base = None
+    has_readings = on_base is True and state is not KettleState.UNKNOWN
     return KettleStatus(
         state=state,
-        temperature_c=content[4] if on_base else None,
+        temperature_c=content[4] if has_readings else None,
         target_temperature_c=content[5],
         water_level_raw=(
             int.from_bytes(content[6:8], "big")
-            if on_base and state is not KettleState.NEEDS_RESEAT
+            if has_readings and state is not KettleState.NEEDS_RESEAT
             else None
         ),
         keep_warm_remaining_min=math.ceil(keep_warm_s / 60),
         state_code=content[1],
+        on_base=on_base,
     )

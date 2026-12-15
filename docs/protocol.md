@@ -284,10 +284,15 @@ the `A4` layout has not been validated for status parsing.
 
 State codes are `0` off base, `1` needs re-seat, `2` standby, `3` ready,
 `4` heating and `5` keep-warm. Other codes are exposed as unknown, with the
-raw code preserved. State `1` reflects an observation on the owner's kettle,
-not a confirmed manufacturer definition. The library rounds seconds remaining
-up to whole minutes and hides temperature and water level when off base. It
-also hides water level in needs re-seat, as verified on the owner's kettle.
+raw code preserved. Code `2` does not establish base position by itself. The
+client retains the last confirmed position through standby; after code `0`,
+standby readings stay unknown until a seated state (codes `1`, `3`, `4` or
+`5`) is reported. If standby is the first status, position and readings are
+unknown. Unknown state codes do not change the last confirmed position, but
+their measurements remain unknown. State `1` reflects an observation on the
+owner's kettle, not a confirmed manufacturer definition. The library rounds
+seconds remaining up to whole minutes, hides temperature and water level
+when off base, and hides water level in needs re-seat.
 The kettle can report a nonzero duration in ready after a
 keep-warm cycle, so that value is not necessarily active remaining time.
 
