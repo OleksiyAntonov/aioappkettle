@@ -15,8 +15,10 @@ separate release process, started manually from a release tag, described in
 
 Keep `main` as the default branch. The active `protect_main` ruleset requires
 pull requests and passing checks, blocks force-pushes and deletion, and has no
-bypass actors. Keep `dev` as a long-lived branch; do not delete it after a
-pull request.
+bypass actors. Keep `dev` as a long-lived branch and protect it from deletion
+with a separate active ruleset targeting only `refs/heads/dev`, with no
+bypass actors. Automatically delete temporary PR head branches after merge;
+the deletion rule preserves `dev`.
 
 Start work from the latest `dev`:
 
