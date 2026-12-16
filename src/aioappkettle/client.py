@@ -273,14 +273,19 @@ class _Session:
             _log_received(reply)
             if reply.api != api.value or (api is Api.SET_NAME and reply.serial != serial):
                 continue
-            await self.newest_status()
             if api is not Api.GET_STATUS and not reply.accepted:
                 self._record_protocol("request_rejected", api=api.value)
-                raise AppKettleCommandRejectedError(
+                rejection = AppKettleCommandRejectedError(
                     f"Kettle rejected command {api.name}",
                     api=api.name,
                     reply_content=reply.content,
                 )
+                try:
+                    await self.newest_status()
+                except AppKettleProtocolError as err:
+                    raise rejection from err
+                raise rejection
+            await self.newest_status()
             return reply, status
 
 
@@ -338,16 +343,10 @@ class _PushSession(_Session):
                     and (self._waiter[0] is not Api.SET_NAME or reply.serial == self._waiter[1])
                 ):
                     future = self._waiter[2]
-                    if not future.done():
-                        result = (reply, status)
-                        # Let separately delivered transport callbacks reach
-                        # the single reader before waking command preconditions.
-                        await asyncio.sleep(0)
-                        await asyncio.sleep(0)
-                        if not future.done() and await self._drain_buffered_replies():
-                            deadline = loop.time() + self._client.push_timeout
-                        if not future.done():
-                            future.set_result(result)
+                    if not future.done() and await self._deliver_waiter_reply(
+                        reply, status, future
+                    ):
+                        deadline = loop.time() + self._client.push_timeout
         except TimeoutError:
             self._record_protocol("status_timeout", timeout_s=self._client.push_timeout)
             self.fail(AppKettleTimeoutError("No kettle status within the push timeout"))
@@ -357,6 +356,33 @@ class _PushSession(_Session):
             self.fail(err)
         finally:
             self._writer.close()
+
+    async def _deliver_waiter_reply(
+        self,
+        reply: AcrossReply,
+        status: KettleStatus | None,
+        future: asyncio.Future[tuple[AcrossReply, KettleStatus | None]],
+    ) -> bool:
+        result = (reply, status)
+        # Let separately delivered transport callbacks reach the single reader
+        # before waking command preconditions.
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        try:
+            received_status = not future.done() and await self._drain_buffered_replies()
+        except AppKettleProtocolError:
+            if (
+                self._waiter is not None
+                and self._waiter[2] is future
+                and self._waiter[0] is not Api.GET_STATUS
+                and not reply.accepted
+                and not future.done()
+            ):
+                future.set_result(result)
+            raise
+        if not future.done():
+            future.set_result(result)
+        return received_status
 
     def fail(self, error: AppKettleError) -> None:
         """Invalidate the session before a late ACK can satisfy another command."""

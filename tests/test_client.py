@@ -1142,6 +1142,24 @@ async def test_standalone_nack_drains_following_status_event(serve: Any) -> None
     assert any(event.event == "status" and event.data["on_base"] is False for event in events)
 
 
+async def test_standalone_nack_survives_malformed_following_status(serve: Any) -> None:
+    """FR-LIB-005: malformed buffered status cannot mask a known command rejection."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"3A": [across_frame("3A", b"\x00") + across_frame("36", b"\xc8")]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+
+    with pytest.raises(AppKettleCommandRejectedError) as rejected:
+        await client.async_stop()
+
+    assert rejected.value.api == "STOP_BOIL"
+    assert rejected.value.reply_content == b"\x00"
+    assert isinstance(rejected.value.__cause__, AppKettleProtocolError)
+
+
 async def test_persistent_off_base_and_reconnect(serve: Any) -> None:
     """FR-LIB-009: base removal stays connected; remote close is reported."""
     kettle = FakeKettle({"36": OFF_BASE_STATUS, "3A": ACK})
@@ -1383,6 +1401,35 @@ async def test_persistent_nack_preserves_connection(serve: Any) -> None:
             await client.async_stop()
         assert client.connected
     assert kettle.requests == [("3A", b"")]
+
+
+async def test_persistent_nack_survives_malformed_buffered_status(serve: Any) -> None:
+    """FR-LIB-005, FR-LIB-009: retain the NACK while invalidating a malformed session."""
+    errors = []
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(across_frame("A4", b"\x00"))
+        await writer.drain()
+        try:
+            await reader.readuntil(b"&&")
+            writer.write(across_frame("3A", b"\x00") + across_frame("36", b"\xc8"))
+            await writer.drain()
+            await reader.read()
+        finally:
+            writer.close()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), timeout=1)
+    async with client:
+        await client.async_connect(lambda _: None, errors.append)
+        with pytest.raises(AppKettleCommandRejectedError) as rejected:
+            await client.async_stop()
+
+        assert rejected.value.api == "STOP_BOIL"
+        assert rejected.value.reply_content == b"\x00"
+        assert not client.connected
+        assert len(errors) == 1
+        assert isinstance(errors[0], AppKettleProtocolError)
 
 
 async def test_persistent_handshake_timeout_releases_socket(serve: Any) -> None:

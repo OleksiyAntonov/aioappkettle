@@ -331,7 +331,9 @@ The persistent listener applies complete status frames already buffered behind
 a matching response before releasing its waiter, so command preconditions do
 not race a separately delivered removal push. Standalone exchanges also drain
 buffered status frames after a negative acknowledgement before raising the
-command rejection.
+command rejection. If parsing a buffered status fails after a NACK, the caller
+still receives the known command rejection; persistent sessions also fail and
+report the protocol error through `on_disconnect`.
 The first matching status can be a push and the check is not atomic with device
 execution. This does not affect keep-warm requested as part of boil. A timeout
 keeps a session that still receives status, so a stop queued behind an

@@ -35,6 +35,8 @@ The format follows
 - Drain buffered status frames after standalone negative acknowledgements,
   cancel the persistent reader before disconnect notification, and preserve
   later command replies when an earlier waiter times out during dispatch.
+- Preserve a received command rejection when parsing a following buffered
+  status fails, while still reporting persistent protocol failures.
 
 ## [0.2.0] - 2026-12-15
 
