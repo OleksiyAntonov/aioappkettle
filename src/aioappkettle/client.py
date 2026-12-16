@@ -205,21 +205,18 @@ class _Session:
     async def newest_status(self) -> KettleStatus | None:
         """Apply complete frames already available and return the newest status.
 
-        Drain immediately available stream data as well as frames already
-        split from the last read. A removal beyond one read chunk must still
-        prevent a heating command (FR-LIB-005).
+        StreamReader has no non-blocking read API. Read only bytes already
+        buffered; never wait for new traffic or suppress caller cancellation
+        while checking for a later status (FR-LIB-005).
         """
         while True:
-            read_task = asyncio.create_task(self._reader.read(_READ_CHUNK))
-            await asyncio.sleep(0)
-            if not read_task.done():
-                read_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await read_task
+            read_buffer = getattr(self._reader, "_buffer", None)
+            if not isinstance(read_buffer, bytearray):
+                raise AppKettleProtocolError("Unsupported asyncio stream reader buffer")
+            buffered_bytes = min(len(read_buffer), _READ_CHUNK)
+            if not buffered_bytes:
                 break
-            chunk = read_task.result()
-            if not chunk:
-                break
+            chunk = await self._reader.read(buffered_bytes)
             self._queue_received_bytes(chunk)
         while self._pending:
             self._process_frame(self._pending.pop(0))
@@ -714,7 +711,7 @@ class AppKettleClient:
                         await session.async_ready()
                         await session.newest_status()
                     finally:
-                        if session.reported_imei == self.imei:
+                        if session.reported_imei == self.imei or session.latest_status is not None:
                             self._forget_position()
                         writer.close()
                         with suppress(OSError):

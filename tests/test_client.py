@@ -553,6 +553,24 @@ async def test_imei_probe_forgets_its_position(serve: Any) -> None:
     assert any(event.event == "status" and event.data["on_base"] is False for event in events)
 
 
+async def test_imei_probe_forgets_status_before_foreign_imei_frame(serve: Any) -> None:
+    """A later foreign frame cannot hide a position learned by the probe."""
+    first = (
+        across_frame("A4", b"\x00")
+        + across_frame("36", READY_60_STATUS)
+        + across_frame("A4", b"\x00", imei="999")
+    )
+    port = await serve(_scripted_kettle(first, {}))
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=False)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+
+    assert await client.async_read_imei() == "999"
+    assert client._on_base is None
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert any(event.event == "status" and event.data["on_base"] is True for event in events)
+
+
 async def test_imei_probe_closes_socket_if_buffered_status_is_invalid(serve: Any) -> None:
     """A malformed buffered status still closes the standalone probe socket."""
     closed = asyncio.Event()
