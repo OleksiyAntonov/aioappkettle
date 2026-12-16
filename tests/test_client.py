@@ -359,7 +359,7 @@ async def test_persistent_status_pushes_keep_base_position_context(serve: Any) -
 
 
 def _scripted_kettle(
-    first: bytes, replies: dict[str, list[bytes]]
+    first: bytes, replies: dict[str, list[bytes]], requests: list[str] | None = None
 ) -> Callable[[asyncio.StreamReader, asyncio.StreamWriter], Coroutine[Any, Any, None]]:
     """Send ``first`` after KeepConnect, then the frames listed per request API."""
 
@@ -370,6 +370,8 @@ def _scripted_kettle(
         try:
             while True:
                 request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
+                if requests is not None:
+                    requests.append(request.api)
                 writer.write(b"".join(replies.get(request.api, [])))
                 await writer.drain()
         except asyncio.IncompleteReadError:
@@ -412,23 +414,56 @@ async def test_status_while_awaiting_another_api_is_tracked(serve: Any) -> None:
     assert [event.data["on_base"] for event in events if event.event == "status"] == [False]
 
 
-async def test_buffered_off_base_after_status_reply_refuses_boil(serve: Any) -> None:
-    """FR-LIB-004/005: a push received after the reply is applied once and checked."""
+@pytest.mark.parametrize("persistent", [False, True])
+@pytest.mark.parametrize("command", ["boil", "keep_warm"])
+async def test_buffered_off_base_after_status_reply_refuses_command(
+    serve: Any, persistent: bool, command: str
+) -> None:
+    """FR-LIB-004/005: a status received with the reply is applied once and checked."""
     updates: list[Any] = []
+    requests: list[str] = []
     port = await serve(
         _scripted_kettle(
             across_frame("A4", b"\x00"),
             {"36": [across_frame("36", READY_60_STATUS) + across_frame("36", OFF_BASE_STATUS)]},
+            requests,
         )
     )
     client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
     async with client:
-        await client.async_connect(updates.append, lambda _err: None)
+        if persistent:
+            await client.async_connect(updates.append, lambda _err: None)
+        request = client.async_boil(100) if command == "boil" else client.async_keep_warm_start(10)
+        with pytest.raises(AppKettleCommandRejectedError):
+            await request
+
+    assert requests == ["36"]
+    if persistent:
+        assert [status.on_base for status in updates] == [True, False]
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+async def test_removal_during_wake_refuses_boil(serve: Any, persistent: bool) -> None:
+    """FR-LIB-005: an OFF_BASE status received with the wake ACK stops the boil."""
+    requests: list[str] = []
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {
+                "36": [across_frame("36", READY_60_STATUS)],
+                "41": [across_frame("41", ACK) + across_frame("36", OFF_BASE_STATUS)],
+            },
+            requests,
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    async with client:
+        if persistent:
+            await client.async_connect(lambda _status: None, lambda _err: None)
         with pytest.raises(AppKettleCommandRejectedError, match="base"):
             await client.async_boil(100)
 
-    assert [status.state for status in updates] == [KettleState.READY, KettleState.OFF_BASE]
-    assert [status.on_base for status in updates] == [True, False]
+    assert requests == ["36", "41"]
 
 
 async def test_status_reply_is_not_decoded_twice(serve: Any) -> None:
@@ -474,6 +509,15 @@ async def test_position_is_forgotten_when_continuity_ends(serve: Any) -> None:
     await asyncio.wait_for(disconnected.wait(), 1)
     assert client._on_base is None
     await client.async_disconnect()
+
+
+async def test_imei_probe_forgets_its_position(serve: Any) -> None:
+    """FR-LIB-004: a position seen by an IMEI probe ends with the probe."""
+    port = await serve(_scripted_kettle(across_frame("36", READY_60_STATUS), {}))
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+
+    assert await client.async_read_imei() == "123"
+    assert client._on_base is None
 
 
 async def test_status_from_another_kettle_does_not_change_position(serve: Any) -> None:

@@ -24,7 +24,11 @@ The format follows
 - Forget the base position when a session ends (standalone exchange, closed
   or lost persistent session), so a new session starts unknown unless seeded.
 - Refuse boil when the newest received status shows the kettle off its base,
-  including a status pushed right after the status reply.
+  including a status received together with or right after the status reply
+  and a removal reported while the wake command is answered; keep-warm checks
+  the same newest status. Standalone sessions apply buffered frames first.
+- An IMEI probe that received a status forgets the base position when it
+  closes.
 
 ## [0.2.0] - 2026-12-15
 

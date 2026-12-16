@@ -312,10 +312,11 @@ reuses a connected persistent session.
 
 **Commands (FR-LIB-005).** Boil validates its ranges before connecting
 (SR-008), reads the status in the same session, refuses off the base
-according to the newest received status (a push after the reply included),
-wakes
-the kettle (API 41) unless it is heating or keeping warm and then sends
-API 39. A NACK raises `AppKettleCommandRejectedError` with the API name and
+according to the newest status already received in the session (frames
+buffered with the reply or pushed after it included), wakes the kettle
+(API 41) unless it is heating or keeping warm, checks the position again
+after the wake reply and then sends API 39. Keep-warm checks the same newest
+status. A NACK raises `AppKettleCommandRejectedError` with the API name and
 raw reply content, without discarding a healthy session. Standalone keep-warm
 requests status in the same locked session, refuses standby or an unknown or
 sub-60 °C temperature with a machine-readable rejection reason, and otherwise
