@@ -13,6 +13,10 @@ The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Target Dependabot version-update pull requests at `dev`.
+
 ## [0.3.0] - 2026-12-16
 
 - Add the `AppKettleClient(..., on_base=...)` option to seed a recently
