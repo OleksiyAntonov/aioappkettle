@@ -89,7 +89,14 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
    re-implement protocol facts and note their source in `docs/design.md`.
 6. **Privacy.** Never commit real IMEIs, IP addresses or captures; use
    documentation ranges such as `192.0.2.0/24`.
-7. **Git.** Never commit, tag or push autonomously.
+7. **Git.** Never commit, tag or push autonomously. Branch flow is
+   `main` ← `dev` ← feature branches. The persistent `dev` branch MUST be
+   protected by the active `protect_dev` ruleset (rule `deletion`, target
+   `refs/heads/dev`, no bypass actors) so automatic head-branch deletion
+   after a `dev` → `main` merge never removes it; feature branches may be
+   deleted automatically. Dependabot version-update PRs MUST target `dev`
+   by setting `target-branch: dev` for every ecosystem in
+   `.github/dependabot.yml`.
 8. **Lint rules.** When adding or changing a lint/CI rule, update this file
    in the same change with the resulting permanent requirement.
    Library requirement tables MUST omit the Owner column; ownership is

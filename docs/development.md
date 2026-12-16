@@ -19,6 +19,8 @@ bypass actors. Keep `dev` as a long-lived branch and protect it from deletion
 with a separate active ruleset targeting only `refs/heads/dev`, with no
 bypass actors. Automatically delete temporary PR head branches after merge;
 the deletion rule preserves `dev`.
+Dependabot version-update PRs target `dev`; promote them to `main` through
+the normal `dev` → `main` pull request after review and validation.
 
 Start work from the latest `dev`:
 
