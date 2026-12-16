@@ -118,6 +118,7 @@ class _Session:
         self._buffer = b""
         self._pending: list[bytes] = []
         self._verify_identity = verify_identity
+        self._allow_identityless_status_push = False
         self.reported_imei: str | None = None
         # Newest status received on this session, decoded once per frame in
         # receive order (FR-LIB-004).
@@ -166,7 +167,13 @@ class _Session:
             acknowledgement=reply.content[0] if reply.content else None,
         )
         status = None
-        if reply.api == Api.GET_STATUS and (self._verify_identity or imei == self._client.imei):
+        identity_validated = imei == self._client.imei or (
+            self._allow_identityless_status_push
+            and self.reported_imei == self._client.imei
+            and "imei" not in payload
+            and payload.get("wifi_cmd") == "62"
+        )
+        if reply.api == Api.GET_STATUS and identity_validated:
             status = self._client._parse_status(reply.content)  # noqa: SLF001
             self.latest_status = status
             self._record_protocol(
@@ -289,6 +296,7 @@ class _PushSession(_Session):
         on_disconnect: Callable[[AppKettleError], None],
     ) -> None:
         super().__init__(client, reader, writer)
+        self._allow_identityless_status_push = True
         self.on_status = on_status
         self.on_disconnect = on_disconnect
         self._waiter: (

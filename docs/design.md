@@ -307,6 +307,8 @@ reported in each frame; the request contains none, so it is not an echo.
 When the first Across frame after `KeepConnect` reports another IMEI or
 none, `async_ready` raises `AppKettleIdentityError` before any request is
 written; a later frame with another IMEI ends the persistent session.
+Persistent `wifi_cmd` 62 status pushes may omit the IMEI only after that
+session has passed its initial identity check; an empty IMEI is not trusted.
 `async_read_imei` sends only `KeepConnect`, works across routed segments and
 reuses a connected persistent session.
 

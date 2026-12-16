@@ -599,6 +599,71 @@ async def test_status_from_another_kettle_does_not_change_position(serve: Any) -
     assert client._on_base is True
 
 
+@pytest.mark.parametrize("imei", [None, ""])
+async def test_unidentified_first_status_is_not_recorded(serve: Any, imei: str | None) -> None:
+    """FR-LIB-004/011: an unidentified first frame cannot update kettle position."""
+    port = await serve(_scripted_kettle(across_frame("36", OFF_BASE_STATUS, imei=imei), {}))
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+
+    with pytest.raises(AppKettleIdentityError):
+        await client.async_get_status()
+
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert not any(event.event == "status" for event in events)
+
+
+@pytest.mark.parametrize("imei", [None, ""])
+async def test_unidentified_status_does_not_replace_position_in_live_session(
+    serve: Any, imei: str | None
+) -> None:
+    """FR-LIB-004/011: later status frames need the configured kettle's IMEI."""
+    updates: list[Any] = []
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"3A": [across_frame("36", OFF_BASE_STATUS, imei=imei), across_frame("3A", ACK)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+    async with client:
+        await client.async_connect(updates.append, lambda _err: None)
+        await client.async_stop()
+        assert client._on_base is True
+
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert updates == []
+    assert not any(event.event == "status" for event in events)
+
+
+async def test_empty_imei_wifi_status_push_is_not_trusted(serve: Any) -> None:
+    """Only an omitted IMEI is allowed on pushes from the verified session."""
+    updates: list[Any] = []
+    empty_imei_push = encode_frame(
+        {
+            "wifi_cmd": "62",
+            "imei": "",
+            "data3": build_across("36", 170, OFF_BASE_STATUS),
+        }
+    )
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"3A": [empty_imei_push, across_frame("3A", ACK)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+    async with client:
+        await client.async_connect(updates.append, lambda _err: None)
+        await client.async_stop()
+        assert client._on_base is True
+
+    assert updates == []
+
+
 @pytest.mark.parametrize("persistent", [False, True])
 async def test_protocol_events_are_passive_and_private(serve: Any, persistent: bool) -> None:
     kettle = FakeKettle({"33": b"\xc8\x07private", "42": b"\x00"})
