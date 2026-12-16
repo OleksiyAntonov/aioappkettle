@@ -466,6 +466,30 @@ async def test_removal_during_wake_refuses_boil(serve: Any, persistent: bool) ->
     assert requests == ["36", "41"]
 
 
+@pytest.mark.parametrize("command", ["boil", "keep_warm"])
+async def test_off_base_beyond_read_chunk_refuses_heating_command(serve: Any, command: str) -> None:
+    """FR-LIB-005: status frames beyond one read chunk still guard heating."""
+    requests: list[str] = []
+    status_burst = b"".join(across_frame("36", READY_60_STATUS) for _ in range(20)) + across_frame(
+        "36", OFF_BASE_STATUS
+    )
+    assert len(status_burst) > 1024
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"36": [status_burst]},
+            requests,
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    async with client:
+        request = client.async_boil(100) if command == "boil" else client.async_keep_warm_start(10)
+        with pytest.raises(AppKettleCommandRejectedError):
+            await request
+
+    assert requests == ["36"]
+
+
 async def test_status_reply_is_not_decoded_twice(serve: Any) -> None:
     """FR-LIB-004: a persistent status request reuses the listener's decoded reply."""
     updates: list[Any] = []
@@ -513,11 +537,39 @@ async def test_position_is_forgotten_when_continuity_ends(serve: Any) -> None:
 
 async def test_imei_probe_forgets_its_position(serve: Any) -> None:
     """FR-LIB-004: a position seen by an IMEI probe ends with the probe."""
-    port = await serve(_scripted_kettle(across_frame("36", READY_60_STATUS), {}))
-    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00") + across_frame("36", OFF_BASE_STATUS),
+            {},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
 
     assert await client.async_read_imei() == "123"
     assert client._on_base is None
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert any(event.event == "status" and event.data["on_base"] is False for event in events)
+
+
+async def test_imei_probe_closes_socket_if_buffered_status_is_invalid(serve: Any) -> None:
+    """A malformed buffered status still closes the standalone probe socket."""
+    closed = asyncio.Event()
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(across_frame("A4", b"\x00") + across_frame("36", b"\xc8"))
+        await writer.drain()
+        await reader.read()
+        closed.set()
+        writer.close()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), timeout=2)
+
+    with pytest.raises(AppKettleProtocolError):
+        await client.async_read_imei()
+    await asyncio.wait_for(closed.wait(), 1)
 
 
 async def test_status_from_another_kettle_does_not_change_position(serve: Any) -> None:

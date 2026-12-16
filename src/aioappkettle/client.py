@@ -192,19 +192,35 @@ class _Session:
             if not chunk:
                 self._record_protocol("peer_closed")
                 raise AppKettleConnectionError("Kettle closed the connection")
-            self._buffer += chunk
-            if len(self._buffer) > 65536:  # noqa: PLR2004
-                raise AppKettleProtocolError("Kettle receive buffer exceeded its limit")
-            if FRAME_SUFFIX in self._buffer:
-                frames, self._buffer = split_frames(self._buffer)
-                self._pending.extend(frames)
+            self._queue_received_bytes(chunk)
 
-    def newest_status(self) -> KettleStatus | None:
-        """Apply every frame already received and return the newest status.
+    def _queue_received_bytes(self, chunk: bytes) -> None:
+        self._buffer += chunk
+        if len(self._buffer) > 65536:  # noqa: PLR2004
+            raise AppKettleProtocolError("Kettle receive buffer exceeded its limit")
+        if FRAME_SUFFIX in self._buffer:
+            frames, self._buffer = split_frames(self._buffer)
+            self._pending.extend(frames)
 
-        Command preconditions are checked against this, so a removal that
-        arrived together with an earlier reply is not missed (FR-LIB-005).
+    async def newest_status(self) -> KettleStatus | None:
+        """Apply complete frames already available and return the newest status.
+
+        Drain immediately available stream data as well as frames already
+        split from the last read. A removal beyond one read chunk must still
+        prevent a heating command (FR-LIB-005).
         """
+        while True:
+            read_task = asyncio.create_task(self._reader.read(_READ_CHUNK))
+            await asyncio.sleep(0)
+            if not read_task.done():
+                read_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await read_task
+                break
+            chunk = read_task.result()
+            if not chunk:
+                break
+            self._queue_received_bytes(chunk)
         while self._pending:
             self._process_frame(self._pending.pop(0))
         return self.latest_status
@@ -356,7 +372,7 @@ class _PushSession(_Session):
         except OSError:
             _LOGGER.debug("Error closing kettle connection", exc_info=True)
 
-    def newest_status(self) -> KettleStatus | None:
+    async def newest_status(self) -> KettleStatus | None:
         # Only the listener consumes frames; it applies buffered frames before
         # the waiting command resumes.
         return self.latest_status
@@ -696,9 +712,9 @@ class AppKettleClient:
                     session = _Session(self, reader, writer, verify_identity=False)
                     try:
                         await session.async_ready()
+                        await session.newest_status()
                     finally:
-                        if session.latest_status is not None:
-                            # The probe's position ends with its connection (FR-LIB-004).
+                        if session.reported_imei == self.imei:
                             self._forget_position()
                         writer.close()
                         with suppress(OSError):
@@ -789,13 +805,13 @@ class AppKettleClient:
         async with self._async_session((Api.KETTLE_ON, Api.START_BOIL)) as session:
             replied = await session.async_request_status()
             # A status pushed after the reply is newer than the reply itself.
-            status = session.newest_status() or replied
+            status = await session.newest_status() or replied
             if status.on_base is False:
                 raise AppKettleCommandRejectedError("Kettle is not on its base")
             if status.state not in _ACTIVE_STATES:
                 await session.async_request(Api.KETTLE_ON)
                 # The kettle may have been lifted while the wake was answered.
-                if (session.newest_status() or status).on_base is False:
+                if (await session.newest_status() or status).on_base is False:
                     raise AppKettleCommandRejectedError("Kettle is not on its base")
             await session.async_request(Api.START_BOIL, build_boil_content(target, keep_warm))
 
@@ -808,7 +824,7 @@ class AppKettleClient:
         duration = _validate_range("keep_warm_min", keep_warm_min, 1, MAX_KEEP_WARM_MIN)
         async with self._async_session((Api.START_KEEP_WARM,)) as session:
             replied = await session.async_request_status()
-            status = session.newest_status() or replied
+            status = await session.newest_status() or replied
             if status.state is KettleState.STANDBY:
                 raise AppKettleCommandRejectedError(
                     "Keep-warm is unavailable in standby",
