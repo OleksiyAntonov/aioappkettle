@@ -299,6 +299,10 @@ watchdog. A request timeout fails only that request while status still
 arrives: the session remembers the unanswered API code and discards its late
 reply. Because reply serials do not identify the request, the same command is
 never sent again on that session; sending it again opens a new session.
+An external session failure cancels the reader before `on_disconnect`, so
+buffered pushes cannot restore state or arrive after the disconnect callback.
+When a request waiter expires while the reader is yielding to transport
+callbacks, the reader leaves buffered replies for its next dispatch iteration.
 Reconnection is the caller's task; the library never replays commands.
 `async_disconnect` and context exit release the reader and socket.
 
@@ -325,7 +329,9 @@ sub-60 °C temperature with a machine-readable rejection reason, and otherwise
 sends 4A without waking or fallback. A status failure prevents the command.
 The persistent listener applies complete status frames already buffered behind
 a matching response before releasing its waiter, so command preconditions do
-not race a separately delivered removal push.
+not race a separately delivered removal push. Standalone exchanges also drain
+buffered status frames after a negative acknowledgement before raising the
+command rejection.
 The first matching status can be a push and the check is not atomic with device
 execution. This does not affect keep-warm requested as part of boil. A timeout
 keeps a session that still receives status, so a stop queued behind an

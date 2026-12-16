@@ -273,6 +273,7 @@ class _Session:
             _log_received(reply)
             if reply.api != api.value or (api is Api.SET_NAME and reply.serial != serial):
                 continue
+            await self.newest_status()
             if api is not Api.GET_STATUS and not reply.accepted:
                 self._record_protocol("request_rejected", api=api.value)
                 raise AppKettleCommandRejectedError(
@@ -280,7 +281,6 @@ class _Session:
                     api=api.name,
                     reply_content=reply.content,
                 )
-            await self.newest_status()
             return reply, status
 
 
@@ -344,7 +344,7 @@ class _PushSession(_Session):
                         # the single reader before waking command preconditions.
                         await asyncio.sleep(0)
                         await asyncio.sleep(0)
-                        if await self._drain_buffered_replies():
+                        if not future.done() and await self._drain_buffered_replies():
                             deadline = loop.time() + self._client.push_timeout
                         if not future.done():
                             future.set_result(result)
@@ -367,6 +367,8 @@ class _PushSession(_Session):
         self._client._forget_position()  # noqa: SLF001
         self._record_protocol("session_failed", error_type=type(error).__name__)
         self._writer.close()
+        if self._task is not None and asyncio.current_task() is not self._task:
+            self._task.cancel()
         if self._waiter is not None and not self._waiter[2].done():
             self._waiter[2].set_exception(error)
         self.on_disconnect(error)

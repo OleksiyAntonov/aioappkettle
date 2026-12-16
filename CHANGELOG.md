@@ -32,6 +32,9 @@ The format follows
 - Apply buffered status frames before completing standalone exchanges or
   persistent command waiters; accept IMEI-less `wifi_cmd` 62 pushes only
   after the persistent session's initial identity has been verified.
+- Drain buffered status frames after standalone negative acknowledgements,
+  cancel the persistent reader before disconnect notification, and preserve
+  later command replies when an earlier waiter times out during dispatch.
 
 ## [0.2.0] - 2026-12-15
 
