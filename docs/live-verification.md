@@ -285,7 +285,7 @@ No further boundary writes are needed for the selected application policy.
 | FR-LIB-002 | `KeepConnect`, first frame without a request, `app_cmd` 62 requests answered with the same API, reply checksum, persistent session reuse | Serial number wrap-around, timeouts and error mapping | — |
 | FR-LIB-003 | Broadcast probe and replies (kettle pick list during setup) | — | — |
 | FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base; level hidden in needs re-seat; keep-warm countdown observed. On 2026-12-15, read-only status observations showed code 0 at 22:52:45 followed by code 2 at 22:55:45 with 42 °C and 0 mL; code 3 followed reseating with water at 22:56:24 (1197 mL at 22:56:59). An empty-kettle cycle showed code 0 at 22:58:28, code 2 with the same 42 °C / 0 mL at 23:01:28, then code 3 on reseating at 23:02:47 with 0 mL. After installing the development bundle with the contextual parser, a second empty-kettle cycle showed code 0 at 23:16:01, code 2 at 23:19:02 with temperature and volume unknown, then code 3 at 23:19:30 with 25 °C and 0 mL. On 2026-12-16 at 08:52 UTC, after the owner installed the local development bundle and restarted the caller, the caller loaded the entry and reported Connected on; State was standby (code 2), On base was unknown, and temperature and water volume were unknown (target 40 °C). This confirms unknown-position handling and suppression of stale readings after a new session without a position seed. A second standby restart confirmed position seeding (see below). | Unknown state codes, short status block; sequence logic and position tracking; one update per frame in receive order (first frame, frames awaiting another reply, buffered push after a reply); foreign-IMEI frames ignored; position forgotten when a session ends | — |
-| FR-LIB-005 | Boil, stop, standby and standalone 4A acknowledged; three-minute countdown; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged; 3A stopped active keep-warm. HA showed Start keep-warm unavailable in ready and standby at 19 °C on 2026-12-13; no press was attempted. Owner-run protocol journal 2026-12-13 (session 3, UTC): boil to 65 °C without keep-warm (41, 39), ready at 65 °C; Start keep-warm with 3 min sent status request 36 (serial 8) at 21:33:32.401, received ready/65 °C at 21:33:33.387 and then sent 4A (serial 9) at 21:33:33.389, acknowledged 200; countdown 3 min; 3A (serial 10) at 21:34:01.912 acknowledged, ready. | Duration validation, status guard rejections (standby, unknown or below 60 °C) and failures, no fallback on NACK; stop queued behind a closed session, late replies; boil refused by a push received after the status reply | Boil refused in standby after removal (code 0 then 2 without reseating) |
+| FR-LIB-005 | Boil, stop, standby and standalone 4A acknowledged; three-minute countdown; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged; 3A stopped active keep-warm. HA showed Start keep-warm unavailable in ready and standby at 19 °C on 2026-12-13; no press was attempted. Owner-run protocol journal 2026-12-13 (session 3, UTC): boil to 65 °C without keep-warm (41, 39), ready at 65 °C; Start keep-warm with 3 min sent status request 36 (serial 8) at 21:33:32.401, received ready/65 °C at 21:33:33.387 and then sent 4A (serial 9) at 21:33:33.389, acknowledged 200; countdown 3 min; 3A (serial 10) at 21:34:01.912 acknowledged, ready. On 2026-12-16, a direct library call refused boil in standby after removal without sending 41 or 39 (see below). | Duration validation, status guard rejections (standby, unknown or below 60 °C) and failures, no fallback on NACK; stop queued behind a closed session, late replies; boil refused by a push received after the status reply | — |
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
 | FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |
@@ -318,3 +318,18 @@ standby with On base on, Connected on and water volume 0 mL. Unlike the
 earlier code 3 observation, this startup status cannot establish position
 on its own; it confirms that a short caller restart preserved the seated
 position via the seed.
+
+On 2026-12-16, the owner's direct library check on one persistent session
+reported ready (code 3) at 11:26:45 UTC, off base (code 0) at 11:26:53 UTC
+and standby (code 2) with `on_base=False` at 11:29:53 UTC without reseating.
+The caller then invoked `async_boil(40)`. Only status request 36 was logged as
+sent. At 11:29:54 UTC the library reported standby with `on_base=False` and
+raised its local `AppKettleCommandRejectedError` (`Kettle is not on its base`,
+no rejected API). Neither wake 41 nor boil 39 was sent.
+
+The diagnostic printed `INCONCLUSIVE` because it expected a `Received API 36`
+debug line. The library intentionally omits that line for status frames,
+including on this path. The local refusal is reached only after the status
+request returns a decoded status; a timeout, protocol error or device
+rejection does not produce that refusal. The status and send logs plus the
+local exception establish the required behavior without a raw reply capture.
