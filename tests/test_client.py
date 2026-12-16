@@ -296,6 +296,24 @@ def test_status_sequence_keeps_off_base_through_standby_until_reseated() -> None
     assert seated_standby.water_level_raw == 0
 
 
+@pytest.mark.parametrize(
+    ("on_base", "temperature_c"),
+    [(True, 20), (False, None), (None, None)],
+)
+def test_seeded_position_applies_to_standby_until_established(
+    on_base: bool | None, temperature_c: int | None
+) -> None:
+    """FR-LIB-004: a seeded position is used for standby until a status confirms one."""
+    client = AppKettleClient("127.0.0.1", "123", on_base=on_base)
+
+    standby = client._parse_status(STANDBY_STATUS)
+    assert standby.on_base is on_base
+    assert standby.temperature_c == temperature_c
+
+    assert client._parse_status(OFF_BASE_STATUS).on_base is False
+    assert client._parse_status(STANDBY_STATUS).on_base is False
+
+
 async def test_persistent_status_pushes_keep_base_position_context(serve: Any) -> None:
     """FR-LIB-004: pushed code 2 retains the position from prior status frames."""
     updates = []
@@ -338,6 +356,312 @@ async def test_persistent_status_pushes_keep_base_position_context(serve: Any) -
     assert updates[2].temperature_c == 32
     assert updates[2].water_level_raw == 0
     assert errors == []
+
+
+def _scripted_kettle(
+    first: bytes, replies: dict[str, list[bytes]], requests: list[str] | None = None
+) -> Callable[[asyncio.StreamReader, asyncio.StreamWriter], Coroutine[Any, Any, None]]:
+    """Send ``first`` after KeepConnect, then the frames listed per request API."""
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(first)
+        await writer.drain()
+        try:
+            while True:
+                request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
+                if requests is not None:
+                    requests.append(request.api)
+                writer.write(b"".join(replies.get(request.api, [])))
+                await writer.drain()
+        except asyncio.IncompleteReadError:
+            writer.close()
+
+    return handler
+
+
+async def test_off_base_in_ready_frame_is_tracked(serve: Any) -> None:
+    """FR-LIB-004: an OFF_BASE status consumed as the ready frame sets the position."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("36", OFF_BASE_STATUS), {"36": [across_frame("36", STANDBY_STATUS)]}
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+
+    status = await client.async_get_status()
+
+    assert status.state is KettleState.STANDBY
+    assert status.on_base is False
+    assert status.temperature_c is None
+
+
+async def test_status_while_awaiting_another_api_is_tracked(serve: Any) -> None:
+    """FR-LIB-004: a status skipped by a request for another API still counts."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"3A": [across_frame("36", OFF_BASE_STATUS), across_frame("3A", ACK)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+
+    await client.async_stop()
+
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert [event.data["on_base"] for event in events if event.event == "status"] == [False]
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+@pytest.mark.parametrize("command", ["boil", "keep_warm"])
+async def test_buffered_off_base_after_status_reply_refuses_command(
+    serve: Any, persistent: bool, command: str
+) -> None:
+    """FR-LIB-004/005: a status received with the reply is applied once and checked."""
+    updates: list[Any] = []
+    requests: list[str] = []
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"36": [across_frame("36", READY_60_STATUS) + across_frame("36", OFF_BASE_STATUS)]},
+            requests,
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    async with client:
+        if persistent:
+            await client.async_connect(updates.append, lambda _err: None)
+        request = client.async_boil(100) if command == "boil" else client.async_keep_warm_start(10)
+        with pytest.raises(AppKettleCommandRejectedError):
+            await request
+
+    assert requests == ["36"]
+    if persistent:
+        assert [status.on_base for status in updates] == [True, False]
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+async def test_removal_during_wake_refuses_boil(serve: Any, persistent: bool) -> None:
+    """FR-LIB-005: an OFF_BASE status received with the wake ACK stops the boil."""
+    requests: list[str] = []
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {
+                "36": [across_frame("36", READY_60_STATUS)],
+                "41": [across_frame("41", ACK) + across_frame("36", OFF_BASE_STATUS)],
+            },
+            requests,
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    async with client:
+        if persistent:
+            await client.async_connect(lambda _status: None, lambda _err: None)
+        with pytest.raises(AppKettleCommandRejectedError, match="base"):
+            await client.async_boil(100)
+
+    assert requests == ["36", "41"]
+
+
+@pytest.mark.parametrize("command", ["boil", "keep_warm"])
+async def test_off_base_beyond_read_chunk_refuses_heating_command(serve: Any, command: str) -> None:
+    """FR-LIB-005: status frames beyond one read chunk still guard heating."""
+    requests: list[str] = []
+    status_burst = b"".join(across_frame("36", READY_60_STATUS) for _ in range(20)) + across_frame(
+        "36", OFF_BASE_STATUS
+    )
+    assert len(status_burst) > 1024
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"36": [status_burst]},
+            requests,
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    async with client:
+        request = client.async_boil(100) if command == "boil" else client.async_keep_warm_start(10)
+        with pytest.raises(AppKettleCommandRejectedError):
+            await request
+
+    assert requests == ["36"]
+
+
+async def test_status_reply_is_not_decoded_twice(serve: Any) -> None:
+    """FR-LIB-004: a persistent status request reuses the listener's decoded reply."""
+    updates: list[Any] = []
+    port = await serve(
+        _scripted_kettle(
+            across_frame("36", OFF_BASE_STATUS),
+            {"36": [across_frame("36", STANDBY_STATUS) + across_frame("36", READY_60_STATUS)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    async with client:
+        await client.async_connect(updates.append, lambda _err: None)
+        status = await client.async_get_status()
+
+    assert status.state is KettleState.STANDBY
+    assert status.on_base is False
+    assert [item.state for item in updates] == [KettleState.STANDBY, KettleState.READY]
+
+
+async def test_position_is_forgotten_when_continuity_ends(serve: Any) -> None:
+    """FR-LIB-004: a standalone session or a lost persistent session ends the position."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("36", OFF_BASE_STATUS), {"36": [across_frame("36", OFF_BASE_STATUS)]}
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    assert (await client.async_get_status()).on_base is False
+    assert client._on_base is None
+
+    disconnected = asyncio.Event()
+
+    async def drop(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(across_frame("36", OFF_BASE_STATUS))
+        await writer.drain()
+        writer.close()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(drop), timeout=2)
+    await client.async_connect(lambda _status: None, lambda _err: disconnected.set())
+    await asyncio.wait_for(disconnected.wait(), 1)
+    assert client._on_base is None
+    await client.async_disconnect()
+
+
+async def test_imei_probe_forgets_its_position(serve: Any) -> None:
+    """FR-LIB-004: a position seen by an IMEI probe ends with the probe."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00") + across_frame("36", OFF_BASE_STATUS),
+            {},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+
+    assert await client.async_read_imei() == "123"
+    assert client._on_base is None
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert any(event.event == "status" and event.data["on_base"] is False for event in events)
+
+
+async def test_imei_probe_forgets_status_before_foreign_imei_frame(serve: Any) -> None:
+    """A later foreign frame cannot hide a position learned by the probe."""
+    first = (
+        across_frame("A4", b"\x00")
+        + across_frame("36", READY_60_STATUS)
+        + across_frame("A4", b"\x00", imei="999")
+    )
+    port = await serve(_scripted_kettle(first, {}))
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=False)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+
+    assert await client.async_read_imei() == "999"
+    assert client._on_base is None
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert any(event.event == "status" and event.data["on_base"] is True for event in events)
+
+
+async def test_imei_probe_closes_socket_if_buffered_status_is_invalid(serve: Any) -> None:
+    """A malformed buffered status still closes the standalone probe socket."""
+    closed = asyncio.Event()
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(across_frame("A4", b"\x00") + across_frame("36", b"\xc8"))
+        await writer.drain()
+        await reader.read()
+        closed.set()
+        writer.close()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), timeout=2)
+
+    with pytest.raises(AppKettleProtocolError):
+        await client.async_read_imei()
+    await asyncio.wait_for(closed.wait(), 1)
+
+
+async def test_status_from_another_kettle_does_not_change_position(serve: Any) -> None:
+    """FR-LIB-004/011: an unverified session ignores another kettle's status."""
+    port = await serve(_scripted_kettle(across_frame("36", OFF_BASE_STATUS, imei="999"), {}))
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+
+    assert await client.async_read_imei() == "999"
+    assert client._on_base is True
+
+
+@pytest.mark.parametrize("imei", [None, ""])
+async def test_unidentified_first_status_is_not_recorded(serve: Any, imei: str | None) -> None:
+    """FR-LIB-004/011: an unidentified first frame cannot update kettle position."""
+    port = await serve(_scripted_kettle(across_frame("36", OFF_BASE_STATUS, imei=imei), {}))
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+
+    with pytest.raises(AppKettleIdentityError):
+        await client.async_get_status()
+
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert not any(event.event == "status" for event in events)
+
+
+@pytest.mark.parametrize("imei", [None, ""])
+async def test_unidentified_status_does_not_replace_position_in_live_session(
+    serve: Any, imei: str | None
+) -> None:
+    """FR-LIB-004/011: later status frames need the configured kettle's IMEI."""
+    updates: list[Any] = []
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"3A": [across_frame("36", OFF_BASE_STATUS, imei=imei), across_frame("3A", ACK)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+    async with client:
+        await client.async_connect(updates.append, lambda _err: None)
+        await client.async_stop()
+        assert client._on_base is True
+
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert updates == []
+    assert not any(event.event == "status" for event in events)
+
+
+async def test_empty_imei_wifi_status_push_is_not_trusted(serve: Any) -> None:
+    """Only an omitted IMEI is allowed on pushes from the verified session."""
+    updates: list[Any] = []
+    empty_imei_push = encode_frame(
+        {
+            "wifi_cmd": "62",
+            "imei": "",
+            "data3": build_across("36", 170, OFF_BASE_STATUS),
+        }
+    )
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"3A": [empty_imei_push, across_frame("3A", ACK)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2, on_base=True)
+    async with client:
+        await client.async_connect(updates.append, lambda _err: None)
+        await client.async_stop()
+        assert client._on_base is True
+
+    assert updates == []
 
 
 @pytest.mark.parametrize("persistent", [False, True])
@@ -457,8 +781,9 @@ async def test_boil_off_base_is_refused(serve: Any) -> None:
 
 async def test_boil_after_off_base_standby_is_refused(serve: Any) -> None:
     kettle = FakeKettle({"36": STANDBY_STATUS})
-    client = await _client(serve, kettle)
-    client._parse_status(OFF_BASE_STATUS)
+    client = AppKettleClient(
+        "127.0.0.1", "123", port=await serve(kettle.handler), timeout=2, on_base=False
+    )
 
     with pytest.raises(AppKettleCommandRejectedError, match="base"):
         await client.async_boil(100)
@@ -741,6 +1066,100 @@ async def test_persistent_push_and_commands_share_one_connection(serve: Any) -> 
     assert errors == []
 
 
+async def test_separately_delivered_off_base_push_prevents_boil(serve: Any) -> None:
+    """FR-LIB-005: the single reader applies a push delivered after the reply."""
+    commands: list[str] = []
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(across_frame("A4", b"\x00"))
+        await writer.drain()
+        try:
+            while True:
+                request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
+                commands.append(request.api)
+                if request.api == "36":
+                    writer.write(across_frame("36", READY_60_STATUS))
+                    await writer.drain()
+                    await asyncio.sleep(0)
+                    writer.write(
+                        encode_frame(
+                            {
+                                "wifi_cmd": "62",
+                                "data3": build_across("36", 170, OFF_BASE_STATUS),
+                            }
+                        )
+                    )
+                else:
+                    writer.write(across_frame(request.api, ACK))
+                await writer.drain()
+        except asyncio.IncompleteReadError:
+            writer.close()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), timeout=2)
+    async with client:
+        await client.async_connect(lambda _status: None, lambda _error: None)
+        with pytest.raises(AppKettleCommandRejectedError, match="base"):
+            await client.async_boil(100)
+
+    assert commands == ["36"]
+
+
+async def test_standalone_ack_drains_following_status_event(serve: Any) -> None:
+    """FR-LIB-004: a status buffered after an ACK is recorded before close."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"3A": [across_frame("3A", ACK) + across_frame("36", OFF_BASE_STATUS)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+
+    await client.async_stop()
+
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert any(event.event == "status" and event.data["on_base"] is False for event in events)
+
+
+async def test_standalone_nack_drains_following_status_event(serve: Any) -> None:
+    """FR-LIB-004: a status after a rejected reply is recorded before close."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"3A": [across_frame("3A", b"\x00") + across_frame("36", OFF_BASE_STATUS)]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+
+    with pytest.raises(AppKettleCommandRejectedError):
+        await client.async_stop()
+
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert any(event.event == "status" and event.data["on_base"] is False for event in events)
+
+
+async def test_standalone_nack_survives_malformed_following_status(serve: Any) -> None:
+    """FR-LIB-005: malformed buffered status cannot mask a known command rejection."""
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {"3A": [across_frame("3A", b"\x00") + across_frame("36", b"\xc8")]},
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=2)
+
+    with pytest.raises(AppKettleCommandRejectedError) as rejected:
+        await client.async_stop()
+
+    assert rejected.value.api == "STOP_BOIL"
+    assert rejected.value.reply_content == b"\x00"
+    assert isinstance(rejected.value.__cause__, AppKettleProtocolError)
+
+
 async def test_persistent_off_base_and_reconnect(serve: Any) -> None:
     """FR-LIB-009: base removal stays connected; remote close is reported."""
     kettle = FakeKettle({"36": OFF_BASE_STATUS, "3A": ACK})
@@ -810,6 +1229,91 @@ async def test_persistent_command_timeout_keeps_session(serve: Any) -> None:
         assert kettle.requests == [("3A", b""), ("3A", b"")]
         assert len(kettle.keep_connect) == 2
     assert len(errors) == 1
+
+
+async def test_stop_reply_is_not_drained_after_timed_out_status(
+    serve: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-LIB-009: a timed-out waiter cannot consume a later command's reply."""
+    stop_reply_sent = asyncio.Event()
+    gate_started = asyncio.Event()
+    release_gate = asyncio.Event()
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(across_frame("A4", b"\x00"))
+        await writer.drain()
+        try:
+            while True:
+                request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
+                if request.api == "36":
+                    writer.write(across_frame("36", READY_60_STATUS))
+                elif request.api == "3A":
+                    writer.write(across_frame("3A", ACK))
+                    await writer.drain()
+                    stop_reply_sent.set()
+                    continue
+                await writer.drain()
+        except asyncio.IncompleteReadError:
+            writer.close()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), timeout=0.2)
+    async with client:
+        await client.async_connect(lambda _: None, lambda _: None)
+        session = client._push_session
+        assert session is not None
+        original_sleep = asyncio.sleep
+
+        async def hold_listener(delay: float, result: Any = None) -> Any:
+            if asyncio.current_task() is session._task and delay == 0 and not gate_started.is_set():
+                gate_started.set()
+                await release_gate.wait()
+                return result
+            return await original_sleep(delay, result)
+
+        monkeypatch.setattr("aioappkettle.client.asyncio.sleep", hold_listener)
+        status_request = asyncio.create_task(client.async_get_status())
+        await asyncio.wait_for(gate_started.wait(), 1)
+        with pytest.raises(AppKettleTimeoutError):
+            await status_request
+
+        stop = asyncio.create_task(client.async_stop())
+        await asyncio.wait_for(stop_reply_sent.wait(), 1)
+        for _ in range(10):
+            if session._reader._buffer:
+                break
+            await original_sleep(0)
+        assert session._reader._buffer
+        release_gate.set()
+        await asyncio.wait_for(stop, 1)
+        assert client.connected
+
+
+async def test_external_failure_cancels_listener_before_buffered_status(serve: Any) -> None:
+    """FR-LIB-009: status buffered before failure cannot restore a cleared position."""
+    updates = []
+    errors = []
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(FakeKettle({}).handler))
+    async with client:
+        await client.async_connect(updates.append, errors.append)
+        session = client._push_session
+        assert session is not None
+        session._reader.feed_data(
+            encode_frame(
+                {
+                    "wifi_cmd": "62",
+                    "data3": build_across("36", 170, OFF_BASE_STATUS),
+                }
+            )
+        )
+
+        session.fail(AppKettleConnectionError("request failed"))
+        await asyncio.sleep(0)
+
+        assert len(errors) == 1
+        assert str(errors[0]) == "request failed"
+        assert updates == []
+        assert client._on_base is None
 
 
 async def test_queued_stop_after_unanswered_command_uses_same_session(
@@ -897,6 +1401,35 @@ async def test_persistent_nack_preserves_connection(serve: Any) -> None:
             await client.async_stop()
         assert client.connected
     assert kettle.requests == [("3A", b"")]
+
+
+async def test_persistent_nack_survives_malformed_buffered_status(serve: Any) -> None:
+    """FR-LIB-005, FR-LIB-009: retain the NACK while invalidating a malformed session."""
+    errors = []
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(across_frame("A4", b"\x00"))
+        await writer.drain()
+        try:
+            await reader.readuntil(b"&&")
+            writer.write(across_frame("3A", b"\x00") + across_frame("36", b"\xc8"))
+            await writer.drain()
+            await reader.read()
+        finally:
+            writer.close()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), timeout=1)
+    async with client:
+        await client.async_connect(lambda _: None, errors.append)
+        with pytest.raises(AppKettleCommandRejectedError) as rejected:
+            await client.async_stop()
+
+        assert rejected.value.api == "STOP_BOIL"
+        assert rejected.value.reply_content == b"\x00"
+        assert not client.connected
+        assert len(errors) == 1
+        assert isinstance(errors[0], AppKettleProtocolError)
 
 
 async def test_persistent_handshake_timeout_releases_socket(serve: Any) -> None:

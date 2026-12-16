@@ -157,10 +157,22 @@ anything else unknown; the raw state code is kept. Code 2 does not establish
 base position by itself. The client remembers the last confirmed position
 across standby: after code 0, code 2 retains off-base position and hides
 temperature and level; a seated state (codes 1, 3, 4 or 5) restores on-base
-position. With no preceding position, standby position and its measurements
-remain unknown. Unknown state codes do not change the last confirmed position,
-but their measurements remain unknown. In needs re-seat, the temperature
-remains available but the potentially unreliable level is hidden.
+position. A caller can seed the position with `AppKettleClient(on_base=...)`,
+for example after a restart shorter than the base's standby delay; the seed
+is treated like a confirmed position until a status establishes one. With no
+preceding or seeded position, standby position and its measurements remain
+unknown. Each status frame is decoded once, in receive order, by the session
+reader, whichever exchange consumes it: the first frame after `KeepConnect`,
+frames skipped while awaiting another reply and pushed frames all count, and
+a persistent request reuses the reader's decoded status. Frames from another
+kettle (an unverified IMEI read) never change position. Position holds only
+within one continuous session: it is forgotten when a standalone exchange
+ends or a persistent session closes or fails, because the kettle may be lifted
+while no status arrives; the next session starts unknown, and a constructor
+seed applies only until the first session ends. Unknown state codes do not
+change the last confirmed position, but their measurements remain unknown.
+In needs re-seat, the temperature remains available but the potentially
+unreliable level is hidden.
 
 ### 3.3 Discovery (implemented, layout observed)
 
@@ -287,6 +299,10 @@ watchdog. A request timeout fails only that request while status still
 arrives: the session remembers the unanswered API code and discards its late
 reply. Because reply serials do not identify the request, the same command is
 never sent again on that session; sending it again opens a new session.
+An external session failure cancels the reader before `on_disconnect`, so
+buffered pushes cannot restore state or arrive after the disconnect callback.
+When a request waiter expires while the reader is yielding to transport
+callbacks, the reader leaves buffered replies for its next dispatch iteration.
 Reconnection is the caller's task; the library never replays commands.
 `async_disconnect` and context exit release the reader and socket.
 
@@ -295,17 +311,29 @@ reported in each frame; the request contains none, so it is not an echo.
 When the first Across frame after `KeepConnect` reports another IMEI or
 none, `async_ready` raises `AppKettleIdentityError` before any request is
 written; a later frame with another IMEI ends the persistent session.
+Persistent `wifi_cmd` 62 status pushes may omit the IMEI only after that
+session has passed its initial identity check; an empty IMEI is not trusted.
 `async_read_imei` sends only `KeepConnect`, works across routed segments and
 reuses a connected persistent session.
 
 **Commands (FR-LIB-005).** Boil validates its ranges before connecting
-(SR-008), reads the status in the same session, refuses off the base, wakes
-the kettle (API 41) unless it is heating or keeping warm and then sends
-API 39. A NACK raises `AppKettleCommandRejectedError` with the API name and
+(SR-008), reads the status in the same session, refuses off the base
+according to the newest status already received in the session (frames
+buffered with the reply or pushed after it included), wakes the kettle
+(API 41) unless it is heating or keeping warm, checks the position again
+after the wake reply and then sends API 39. Keep-warm checks the same newest
+status. A NACK raises `AppKettleCommandRejectedError` with the API name and
 raw reply content, without discarding a healthy session. Standalone keep-warm
 requests status in the same locked session, refuses standby or an unknown or
 sub-60 °C temperature with a machine-readable rejection reason, and otherwise
 sends 4A without waking or fallback. A status failure prevents the command.
+The persistent listener applies complete status frames already buffered behind
+a matching response before releasing its waiter, so command preconditions do
+not race a separately delivered removal push. Standalone exchanges also drain
+buffered status frames after a negative acknowledgement before raising the
+command rejection. If parsing a buffered status fails after a NACK, the caller
+still receives the known command rejection; persistent sessions also fail and
+report the protocol error through `on_disconnect`.
 The first matching status can be a push and the check is not atomic with device
 execution. This does not affect keep-warm requested as part of boil. A timeout
 keeps a session that still receives status, so a stop queued behind an
