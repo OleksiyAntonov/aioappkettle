@@ -209,13 +209,8 @@ class _Session:
             frames, self._buffer = split_frames(self._buffer)
             self._pending.extend(frames)
 
-    async def newest_status(self) -> KettleStatus | None:
-        """Apply complete frames already available and return the newest status.
-
-        StreamReader has no non-blocking read API. Read only bytes already
-        buffered; never wait for new traffic or suppress caller cancellation
-        while checking for a later status (FR-LIB-005).
-        """
+    async def _queue_reader_buffer(self) -> None:
+        """Queue bytes already buffered by StreamReader without waiting for input."""
         while True:
             read_buffer = getattr(self._reader, "_buffer", None)
             if not isinstance(read_buffer, bytearray):
@@ -225,6 +220,10 @@ class _Session:
                 break
             chunk = await self._reader.read(buffered_bytes)
             self._queue_received_bytes(chunk)
+
+    async def newest_status(self) -> KettleStatus | None:
+        """Apply complete frames already received and return the newest status."""
+        await self._queue_reader_buffer()
         while self._pending:
             self._process_frame(self._pending.pop(0))
         return self.latest_status
@@ -281,6 +280,7 @@ class _Session:
                     api=api.name,
                     reply_content=reply.content,
                 )
+            await self.newest_status()
             return reply, status
 
 
@@ -339,7 +339,15 @@ class _PushSession(_Session):
                 ):
                     future = self._waiter[2]
                     if not future.done():
-                        future.set_result((reply, status))
+                        result = (reply, status)
+                        # Let separately delivered transport callbacks reach
+                        # the single reader before waking command preconditions.
+                        await asyncio.sleep(0)
+                        await asyncio.sleep(0)
+                        if await self._drain_buffered_replies():
+                            deadline = loop.time() + self._client.push_timeout
+                        if not future.done():
+                            future.set_result(result)
         except TimeoutError:
             self._record_protocol("status_timeout", timeout_s=self._client.push_timeout)
             self.fail(AppKettleTimeoutError("No kettle status within the push timeout"))
@@ -381,6 +389,22 @@ class _PushSession(_Session):
         # Only the listener consumes frames; it applies buffered frames before
         # the waiting command resumes.
         return self.latest_status
+
+    async def _drain_buffered_replies(self) -> bool:
+        await self._queue_reader_buffer()
+        received_status = False
+        while self._pending:
+            result = self._process_frame(self._pending.pop(0))
+            if result is None:
+                continue
+            reply, status = result
+            _log_received(reply)
+            if status is not None:
+                self.on_status(status)
+                received_status = True
+            if reply.api in self.unanswered:
+                self.unanswered.discard(reply.api)
+        return received_status
 
     async def _async_exchange(
         self, api: Api, content: bytes = b""

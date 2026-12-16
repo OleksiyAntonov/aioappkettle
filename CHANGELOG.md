@@ -29,6 +29,9 @@ The format follows
   the same newest status. Standalone sessions apply buffered frames first.
 - An IMEI probe that received a status forgets the base position when it
   closes.
+- Apply buffered status frames before completing standalone exchanges or
+  persistent command waiters; accept IMEI-less `wifi_cmd` 62 pushes only
+  after the persistent session's initial identity has been verified.
 
 ## [0.2.0] - 2026-12-15
 

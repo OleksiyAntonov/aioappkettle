@@ -323,6 +323,9 @@ raw reply content, without discarding a healthy session. Standalone keep-warm
 requests status in the same locked session, refuses standby or an unknown or
 sub-60 °C temperature with a machine-readable rejection reason, and otherwise
 sends 4A without waking or fallback. A status failure prevents the command.
+The persistent listener applies complete status frames already buffered behind
+a matching response before releasing its waiter, so command preconditions do
+not race a separately delivered removal push.
 The first matching status can be a push and the check is not atomic with device
 execution. This does not affect keep-warm requested as part of boil. A timeout
 keeps a session that still receives status, so a stop queued behind an
