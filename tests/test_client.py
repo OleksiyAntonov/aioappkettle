@@ -1689,6 +1689,61 @@ async def test_persistent_command_timeout_keeps_session(serve: Any) -> None:
     assert len(errors) == 1
 
 
+@pytest.mark.parametrize("queued_during_replacement", [True, False])
+async def test_stop_after_replacement_loses_session(
+    serve: Any, queued_during_replacement: bool
+) -> None:
+    """FR-LIB-005/009: only a waiting, unsent Stop can recover the session."""
+    handshake = asyncio.Event()
+    release_handshake = asyncio.Event()
+    connections = 0
+    requests: list[str] = []
+    ready = across_frame("A4", b"\x00")
+    push = encode_frame({"wifi_cmd": "62", "data3": build_across("36", 99, OFF_BASE_STATUS)})
+    initial = _scripted_kettle(ready, {"36": [push]}, requests)
+    recovered = _scripted_kettle(ready, {"3A": [across_frame("3A", ACK)]}, requests)
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal connections
+        connections += 1
+        if connections == 2:
+            try:
+                await reader.readuntil(b"&&")
+                handshake.set()
+                await release_handshake.wait()
+                writer.write(ready)
+                request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
+                requests.append(request.api)
+            finally:
+                writer.close()
+        else:
+            await (initial if connections == 1 else recovered)(reader, writer)
+
+    errors = []
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), timeout=1)
+    async with client:
+        await client.async_connect(lambda _: None, errors.append)
+        assert (await client.async_get_status()).on_base is False
+        replacing = asyncio.create_task(client.async_get_status())
+        await asyncio.wait_for(handshake.wait(), 1)
+        assert not client.connected
+        stop = asyncio.create_task(client.async_stop()) if queued_during_replacement else None
+        if stop is not None:
+            await asyncio.sleep(0)
+        release_handshake.set()
+        with pytest.raises(AppKettleConnectionError, match="closed the connection") as failure:
+            await replacing
+        if stop is not None:
+            await stop
+        else:
+            with pytest.raises(AppKettleConnectionError):
+                await client.async_stop()
+        assert client.connected is queued_during_replacement
+        assert errors == [failure.value]
+    assert connections == (3 if queued_during_replacement else 2)
+    assert requests == (["36", "36", "3A"] if queued_during_replacement else ["36", "36"])
+
+
 async def test_stop_reply_is_not_drained_after_timed_out_status(
     serve: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

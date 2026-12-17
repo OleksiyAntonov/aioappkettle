@@ -27,6 +27,8 @@ The format follows
 - Ignore unattributed status frames during reads. Reject pending wake or
   heating commands when a quarantined reply conflicts with their status
   preconditions. Stop remains available.
+- Send a queued Stop on a fresh connection if a replacement session dies
+  after its handshake but before Stop was sent.
 
 ## [0.3.0] - 2026-12-16
 

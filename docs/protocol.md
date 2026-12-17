@@ -83,9 +83,11 @@ caller cleanup. After identity verification, an unattributed API 36 frame
 does not complete a request. A quarantined reply that conflicts with
 heating preconditions prevents any remaining wake or heating writes
 on that connection. The next explicit API 36 exchange uses a new
-connection, including for requests queued during replacement. Successful
+connection, including for requests queued during replacement. If the
+replacement completes its handshake but loses the session before a queued
+command is sent, that command may reconnect for its first send. Successful
 replacement is silent; failure or cancellation triggers a disconnect
-notification. Stop can still use the current session.
+notification. Stop can still use a live session.
 
 ## 3. Outer frame
 

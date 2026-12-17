@@ -635,6 +635,7 @@ class AppKettleClient:
         self._lock = asyncio.Lock()
         self._serial = 0
         self._push_session: _PushSession | None = None
+        self._replacing_push = False
         self._persistent = False
         self._connection_time = 0.0
         self._remote_address: str | None = None
@@ -793,6 +794,7 @@ class AppKettleClient:
                 push.fail(AppKettleTimeoutError("Kettle request timed out"))
         else:
             return
+        self._replacing_push = True
         try:
             await self._async_open_push(push.on_status, push.on_disconnect)
         except asyncio.CancelledError:
@@ -801,6 +803,8 @@ class AppKettleClient:
         except AppKettleError as err:
             push.fail(err)
             raise
+        finally:
+            self._replacing_push = False
 
     @asynccontextmanager
     async def _async_session(self, commands: Iterable[Api] = ()) -> AsyncIterator[_Session]:
@@ -816,15 +820,11 @@ class AppKettleClient:
         (SR-003). The unanswered command is remembered: its late reply is
         discarded, and sending it again uses a new session (FR-LIB-009).
         """
-        requested_while_connected = self.connected
+        may_recover_session = self.connected or self._replacing_push
         codes = {api.value for api in commands}
         async with self._lock:
             push = self._push_session
-            if (
-                self._persistent
-                and push is not None
-                and (push.connected or requested_while_connected)
-            ):
+            if self._persistent and push is not None and (push.connected or may_recover_session):
                 await self._async_prepare_push(push, codes)
             try:
                 async with asyncio.timeout(self.timeout):

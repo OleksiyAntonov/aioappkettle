@@ -318,7 +318,10 @@ read times out, only pushes may update the old connection's status. The
 next explicit API 36 exchange reconnects first. A successful replacement
 is silent; failure or cancellation notifies `on_disconnect`. Queued
 requests check the current session after acquiring the lock, even if they
-were queued while a replacement was opening.
+were queued while a replacement was opening. If that replacement completed
+its handshake but its session then failed, a waiting command may reconnect
+before its first send. A command started after disconnection does not
+reconnect implicitly.
 After the handshake, unattributed API 36 frames cannot satisfy a read.
 Quarantine starts as soon as the reader sees a cancelled status waiter,
 even before the caller finishes unwinding. A quarantined reply can never

@@ -26,7 +26,10 @@ SPDX-License-Identifier: Apache-2.0
   conflict with the heating preconditions. Stop remains available.
   Notify the owner once if replacement fails or is cancelled. The reader
   does not acquire the client lock; only pending TCP replies prevent
-  probing, and new TCP exchanges wait for a running probe. Release
+  probing, and new TCP exchanges wait for a running probe. An operation
+  queued during replacement may reconnect before its first send if the new
+  session dies after its handshake. Do not reconnect implicitly for calls
+  started after disconnection. Release
   the reader/socket on disconnect. Standalone calls still release their
   connection after each exchange. Reconnection must never replay commands
   (FR-LIB-009, NFR-PERF-001, SR-004, SR-005, SR-012).

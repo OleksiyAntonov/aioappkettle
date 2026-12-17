@@ -64,6 +64,9 @@ If a discarded reply conflicts with the status used to authorize heating,
 the operation rejects any remaining wake or heating command. Stop does
 not read status first and can still use the existing connection. No
 command is replayed.
+A Stop queued during replacement can open a fresh connection if the new
+session drops after its handshake, before Stop is sent. A call started
+after disconnection still requires `async_connect` first.
 
 Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain (see [Network requirements](#network-requirements)).
