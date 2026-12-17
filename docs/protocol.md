@@ -57,11 +57,13 @@ Across request. This identifier is a device identifier, not evidence that it
 is a GSM IMEI and not an authentication credential.
 
 For persistent connections the library uses one reader, serializes requests,
-and consumes pushed status updates. After 45 seconds without a valid status,
-it makes one bounded, read-only API 36 request. A valid status response keeps
-the session for one additional 45-second push grace period; without a new push
-it closes the session and does not probe again. A failed probe closes the
-session immediately. It never automatically replays a command. The default
+and consumes pushed status updates. After 45 seconds without a valid push,
+it makes one read-only API 36 request. The send and response wait share one
+timeout. A valid status not identified as a push keeps the session for one
+additional 45-second push grace period. Only the observed push envelope
+(`wifi_cmd` `62` without `app_cmd`) can rearm the watchdog; serials and
+explicit status replies cannot. A failed probe or expired grace period
+closes the session. The library never automatically replays a command. The default
 timeout for an exchange is 10 seconds; timeouts are configurable. These are
 **profile** choices, not established device limits.
 

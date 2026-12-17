@@ -1194,8 +1194,11 @@ async def test_persistent_off_base_and_reconnect(serve: Any) -> None:
     assert len(errors) == 1
 
 
-async def test_persistent_silence_times_out(serve: Any) -> None:
-    """FR-LIB-009, SR-012: a status probe without a reply expires the session."""
+@pytest.mark.parametrize("blocked_send", [False, True])
+async def test_persistent_silence_times_out(
+    serve: Any, monkeypatch: pytest.MonkeyPatch, *, blocked_send: bool
+) -> None:
+    """FR-LIB-009, SR-012: probe send and reply wait share a bounded timeout."""
     kettle = FakeKettle({})
     client = await _client(serve, kettle, client_timeout=0.02)
     client.push_timeout = 0.02
@@ -1208,8 +1211,13 @@ async def test_persistent_silence_times_out(serve: Any) -> None:
 
     async with client:
         await client.async_connect(lambda _: None, on_disconnect)
+        if blocked_send:
+            session = client._push_session
+            assert session is not None
+            monkeypatch.setattr(session._writer, "drain", asyncio.Event().wait)
         await asyncio.wait_for(disconnected.wait(), 1)
         assert not client.connected
+        assert not client._lock.locked()
     assert isinstance(errors[0], AppKettleTimeoutError)
     assert kettle.requests == [("36", b"")]
     assert client._on_base is None
@@ -1240,30 +1248,57 @@ async def test_persistent_silence_probe_restores_status_and_command_access(serve
         assert errors == []
 
 
-async def test_probe_status_without_resumed_push_expires_without_another_probe(serve: Any) -> None:
-    """FR-LIB-009, SR-012: a successful probe grants one grace interval only."""
-    kettle = FakeKettle({"36": READY_60_STATUS})
-    client = await _client(serve, kettle, client_timeout=0.2)
-    client.push_timeout = 0.03
+@pytest.mark.parametrize("matching_serial", [True, False])
+async def test_probe_status_without_resumed_push_expires_without_another_probe(
+    serve: Any, *, matching_serial: bool
+) -> None:
+    """FR-LIB-009, SR-012: ambiguous status and explicit reads do not rearm the probe."""
+    requests: list[str] = []
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        writer.write(across_frame("A4", b"\x00"))
+        await writer.drain()
+        try:
+            while True:
+                request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
+                requests.append(request.api)
+                serial = request.serial if matching_serial else (request.serial + 1) % 256
+                writer.write(across_frame("36", READY_60_STATUS, serial=serial))
+                await writer.drain()
+        except asyncio.IncompleteReadError:
+            writer.close()
+
+    client = AppKettleClient(
+        "127.0.0.1", "123", port=await serve(handler), timeout=0.2, push_timeout=0.08
+    )
     queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
     client.set_protocol_queue(queue)
     disconnected = asyncio.Event()
+    status_received = asyncio.Event()
 
     async with client:
-        await client.async_connect(lambda _: None, lambda _: disconnected.set())
+        await client.async_connect(lambda _: status_received.set(), lambda _: disconnected.set())
+        await asyncio.wait_for(status_received.wait(), 1)
+        assert (await client.async_get_status()).temperature_c == 60
         await asyncio.wait_for(disconnected.wait(), 1)
 
     events = [queue.get_nowait() for _ in range(queue.qsize())]
-    assert kettle.requests == [("36", b"")]
-    assert [event for event in events if event.event == "status_probe_sent"]
+    assert requests == ["36", "36"]
     assert sum(event.event == "status_probe_sent" for event in events) == 1
     assert any(event.event == "status_probe_grace_expired" for event in events)
 
 
-async def test_status_push_during_probe_resumes_session(serve: Any) -> None:
-    """FR-LIB-009, SR-012: a push received during the probe resumes the reader."""
+@pytest.mark.parametrize("buffered_after_ack", [False, True])
+async def test_status_push_rearms_probe(serve: Any, *, buffered_after_ack: bool) -> None:
+    """FR-LIB-009, SR-012: a confirmed push rearms recovery in either reader path."""
     requests: list[str] = []
-    probe_received = asyncio.Event()
+    status_received = asyncio.Event()
+    disconnected = asyncio.Event()
+
+    def push(serial: int) -> bytes:
+        data3 = build_across("36", serial, READY_60_STATUS)
+        return encode_frame({"wifi_cmd": "62", "data3": data3})
 
     async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         await reader.readuntil(b"&&")
@@ -1274,35 +1309,35 @@ async def test_status_push_during_probe_resumes_session(serve: Any) -> None:
                 request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
                 requests.append(request.api)
                 if request.api == "36":
-                    probe_received.set()
-                    writer.write(across_frame("36", READY_60_STATUS, serial=99))
-                    await writer.drain()
-                    await asyncio.sleep(0.01)
-                    writer.write(across_frame("36", READY_59_STATUS, serial=request.serial))
+                    if len(requests) == 1 and not buffered_after_ack:
+                        writer.write(push(request.serial))
+                    else:
+                        writer.write(across_frame("36", READY_59_STATUS, serial=request.serial))
                 elif request.api == "3A":
-                    writer.write(across_frame("3A", ACK))
+                    writer.write(across_frame("3A", ACK) + push(99))
                 await writer.drain()
         except asyncio.IncompleteReadError:
             writer.close()
 
     client = AppKettleClient(
-        "127.0.0.1", "123", port=await serve(handler), timeout=0.2, push_timeout=0.03
+        "127.0.0.1", "123", port=await serve(handler), timeout=0.2, push_timeout=0.08
     )
     updates = []
-    disconnected = []
+
+    def on_status(status: Any) -> None:
+        updates.append(status.temperature_c)
+        status_received.set()
 
     async with client:
-        await client.async_connect(updates.append, disconnected.append)
-        await asyncio.wait_for(probe_received.wait(), 1)
-        for _ in range(100):
-            if len(updates) == 2:
-                break
-            await asyncio.sleep(0.001)
-        assert [status.temperature_c for status in updates] == [60, 59]
-        assert client.connected
-        await client.async_stop()
-        assert requests == ["36", "3A"]
-        assert disconnected == []
+        await client.async_connect(on_status, lambda _: disconnected.set())
+        await asyncio.wait_for(status_received.wait(), 1)
+        if buffered_after_ack:
+            await client.async_stop()
+            assert updates == [59, 60]
+        await asyncio.wait_for(disconnected.wait(), 1)
+
+    assert requests == (["36", "3A", "36"] if buffered_after_ack else ["36", "36"])
+    assert updates == ([59, 60, 59] if buffered_after_ack else [60, 59])
 
 
 async def test_persistent_command_timeout_keeps_session(serve: Any) -> None:

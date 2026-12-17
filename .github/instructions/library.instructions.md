@@ -12,9 +12,11 @@ SPDX-License-Identifier: Apache-2.0
   unless a new dependency is approved and recorded in `docs/design.md`.
 - At most one TCP connection per client. An explicitly connected client keeps
   one reader for pushed status and API-matched replies, with commands serialised
-  by the client lock. After 45 seconds without status, issue one bounded,
-  read-only API 36 probe. A matching status reply grants one more 45-second
-  push grace period; do not probe again until a pushed status resumes. Release
+  by the client lock. After 45 seconds without a push, issue one read-only
+  API 36 probe with a single timeout covering send and receive. A valid
+  status response grants one more 45-second push grace period. Only a
+  confirmed push (`wifi_cmd` 62 without `app_cmd`) resets the push deadline
+  and probe budget, including when drained behind a command reply. Release
   the reader/socket on disconnect. Standalone calls still release their
   connection after each exchange. Reconnection must never replay commands
   (FR-LIB-009, NFR-PERF-001, SR-004, SR-005, SR-012).

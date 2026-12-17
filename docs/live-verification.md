@@ -289,7 +289,7 @@ No further boundary writes are needed for the selected application policy.
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
 | FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |
-| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection; request timeout keeps the session and a queued stop is sent and acknowledged on it | Malformed status, 45 s watchdog, no command replay, release on exit, late reply discarded | — |
+| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection; request timeout keeps the session and a queued stop is sent and acknowledged on it | Malformed status, 45 s watchdog, no command replay, release on exit, late reply discarded; only the observed push envelope rearms recovery in loopback tests | Observe read-only probe recovery and resumed pushes after a natural interruption |
 | FR-LIB-010 | Setup by DNS name; wrong DNS name and IP address rejected on reconfiguration | IPv6, URLs and invalid IPv4 rejected; resolution at every connection | — |
 | FR-LIB-011 | Real IMEI in the kettle's TCP frames (shown as serial number) | Missing or foreign IMEI, later frame with another IMEI | — |
 | FR-LIB-012 | Owner-run HA status/control and name operations used the supported APIs; archived HA logs showed matching API/serial request-reply pairs for APIs 39, 3A, 41, 42 and 4A (OP-10). | Inspection confirms the client call sites use only APIs 33, 36, 39, 3A, 41, 42, 45 and 4A; encoder tests reject all other API codes, and discovery tests cover the probe. Forbidden and out-of-scope requests are not sent for live verification. | — |
@@ -301,7 +301,7 @@ No further boundary writes are needed for the selected application policy.
 | FR-LIB-018 | Owner-run HA protocol journal 2026-12-13 (schema 1): capture start/stop, connection attempts, TCP connected, session ready/closed/failed, KeepConnect sent/echo, request sent/timeout, received API/serial/size/acknowledgement, every pushed status including unchanged repeats, malformed frame and status timeout events with UTC and monotonic timestamps and session numbers; a search found no IMEI, IP address, SSID, raw frame or response content. | Queue overflow loss marker, passive attach/detach without added traffic or file I/O | — |
 | FR-LIB-019 | Owner-run HA rename and exact name read-back on 2026-12-13; private diagnostics also covered matching API/serial C8, hyphens, 32/33 ASCII bytes and 32 UTF-8 bytes | Public API validation, prefixes, serialized read-back, mismatches, wrong serial, no retry, privacy | — |
 | FR-LIB-020 | Not applicable: excluded operations must never be sent | Encoder rejects every API outside the eight-code allowlist, including arbitrary payloads, aliases and unknown codes; no smart-config sender exists | None; local-only verification |
-| NFR-PERF-002 | — | 10 s request timeout, 45 s reader expiry | — |
+| NFR-PERF-002 | — | Request timeout bounds probe send and receive; reader expires after one push grace interval without a confirmed push | Observe probe and grace timing during a natural interruption |
 
 On 2026-12-16, the owner restarted the caller within 120 seconds of confirming
 the kettle was seated. At 08:58:29 UTC, the read-only state was ready (code 3),

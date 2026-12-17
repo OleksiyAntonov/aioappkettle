@@ -293,12 +293,14 @@ separately resolves the current request's future when the API matches.
 Kettle-side push serials are independent of request serials, so command
 replies are matched by API, not serial. A status push can satisfy a status
 read but never a command acknowledgement. After 45 seconds without a valid
-status, the reader sends one bounded, read-only API 36 probe on the same
-connection. A matching status response resets the watchdog for one 45-second
-push grace period; if no pushed status arrives during that grace period, the
-session is invalidated without another probe. A push received while waiting
-for the probe response resumes the ordinary watchdog. A probe that receives
-no status within the request timeout invalidates the session immediately.
+push, the reader sends one read-only API 36 probe on the same connection.
+The request timeout covers the send (including transport drain) and response
+wait. A valid status that cannot be identified as a push grants one 45-second
+push grace period, regardless of its serial. Only an identity-validated
+`wifi_cmd` `62` status without `app_cmd` rearms the watchdog, including a push
+received during the probe or buffered behind a command reply. An explicit
+status reply neither extends the grace period nor restores the probe budget.
+If the probe or the grace period expires, the session is invalidated.
 State code 2 still uses the session's last confirmed base position; a probe
 does not independently establish that the kettle stayed on its base. On EOF,
 socket or protocol failure, or request cancellation, the session is also
@@ -362,7 +364,7 @@ exposes the IP address of the current persistent session.
   persistent session instead of opening a second socket (FR-LIB-007).
 - Handshakes, whole request sequences and a silent-session status probe are
   bounded by `asyncio.timeout` (default 10 s); the reader uses a separate
-  45 s valid-status deadline and one post-probe push grace period
+  45 s push deadline and one post-probe push grace period
   (NFR-PERF-002). It buffers at most 64 KiB of incomplete framing.
 - A process-wide lock allows one discovery probe at a time.
 
