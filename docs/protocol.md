@@ -67,6 +67,10 @@ closes the session. The library never automatically replays a command. The defau
 timeout for an exchange is 10 seconds; timeouts are configurable. These are
 **profile** choices, not established device limits.
 
+UDP discovery, including the rename read-back, does not suppress recovery
+on an otherwise idle TCP session. A pending TCP reply prevents the probe;
+new TCP exchanges wait for a running probe to finish before sending.
+
 The probe does not establish that the kettle stayed on its base during the
 silent interval. In particular, state code 2 (standby) still uses the
 existing session's last confirmed base position; temperature and water-level

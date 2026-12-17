@@ -301,6 +301,13 @@ push grace period, regardless of its serial. Only an identity-validated
 received during the probe or buffered behind a command reply. An explicit
 status reply neither extends the grace period nor restores the probe budget.
 If the probe or the grace period expires, the session is invalidated.
+The reader never waits for the client lock. An idle TCP session can probe
+while UDP discovery or rename read-back holds that lock. A TCP request
+already awaiting a reply (including an outstanding late reply) prevents a
+probe on that deadline. New exchanges wait for the bounded probe to finish
+before sending, so their replies are not consumed by the probe. If the
+probe closes the session, a command queued while connected may open a new
+session before its first send.
 State code 2 still uses the session's last confirmed base position; a probe
 does not independently establish that the kettle stayed on its base. On EOF,
 socket or protocol failure, or request cancellation, the session is also

@@ -316,6 +316,8 @@ class _PushSession(_Session):
         self._task: asyncio.Task[None] | None = None
         self._failure: AppKettleError | None = None
         self._status_probe_succeeded = False
+        self._probe_finished = asyncio.Event()
+        self._probe_finished.set()
         self._push_deadline: float
         # Commands sent on this session whose reply did not arrive in time. A
         # late reply for one of them is discarded; the same command is never
@@ -380,20 +382,24 @@ class _PushSession(_Session):
         finally:
             self._writer.close()
 
-    def _has_pending_request(self) -> bool:
-        return self._waiter is not None or bool(self.unanswered)
+    async def wait_for_probe(self) -> None:
+        """Wait for the reader's bounded probe before choosing a command session."""
+        await self._probe_finished.wait()
 
     async def _async_probe_after_silence(self) -> None:
-        if self._has_pending_request() or self._client._lock.locked():  # noqa: SLF001
+        if self._waiter is not None or self.unanswered:
             raise AppKettleTimeoutError("No status while a request is pending")
+        # The reader must not wait on the client lock: an operation may hold
+        # it while doing UDP I/O or waiting for the reader to dispatch a reply.
+        self._probe_finished.clear()
         try:
-            async with asyncio.timeout(self._client.timeout), self._client._lock:  # noqa: SLF001
-                if self._has_pending_request():
-                    raise AppKettleTimeoutError("No status while a request is pending")
+            async with asyncio.timeout(self._client.timeout):
                 await self._async_probe_status()
         except TimeoutError as err:
             self._record_protocol("status_probe_timeout", timeout_s=self._client.timeout)
             raise AppKettleTimeoutError("Read-only status probe timed out") from err
+        finally:
+            self._probe_finished.set()
 
     async def _async_probe_status(self) -> None:
         """Resume on a confirmed push; otherwise grant one grace interval."""
@@ -489,6 +495,7 @@ class _PushSession(_Session):
     async def _async_exchange(
         self, api: Api, content: bytes = b""
     ) -> tuple[AcrossReply, KettleStatus | None]:
+        await self._probe_finished.wait()
         if not self.connected:
             raise self._failure or AppKettleConnectionError("Kettle is disconnected")
         if api.value in self.unanswered:
@@ -731,6 +738,7 @@ class AppKettleClient:
         async with self._lock:
             push = self._push_session
             if self._persistent and requested_while_connected and push is not None:
+                await push.wait_for_probe()
                 if not push.connected:
                     # An earlier command invalidated the session while this one
                     # was queued. It has not been sent yet, so sending it on a

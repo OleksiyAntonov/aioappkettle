@@ -1248,6 +1248,53 @@ async def test_persistent_silence_probe_restores_status_and_command_access(serve
         assert errors == []
 
 
+@pytest.mark.parametrize("renaming", [False, True])
+async def test_probe_runs_during_udp_discovery(serve: Any, *, renaming: bool) -> None:
+    """FR-LIB-009: UDP discovery and name read-back do not suppress a TCP probe."""
+    kettle = FakeKettle({"45": ACK, "36": READY_60_STATUS})
+    client = await _client(serve, kettle, client_timeout=1)
+    client.push_timeout = 0.05
+    status_received = asyncio.Event()
+    errors = []
+
+    async def discover(_host: str, _timeout: float) -> DiscoveryReply:
+        # Discovery holds the client lock until after the watchdog probe.
+        await asyncio.wait_for(status_received.wait(), 0.5)
+        return DiscoveryReply("127.0.0.1", b'123#x#y#V1#z#w#{"AP_ssid":"Test-Name"}')
+
+    with (
+        patch("aioappkettle.client.async_probe_host", side_effect=discover),
+        patch("aioappkettle.client._NAME_READ_BACK_DELAY", 0),
+    ):
+        async with client:
+            await client.async_connect(lambda _: status_received.set(), errors.append)
+            operation = client.async_set_name("Test-Name") if renaming else client.async_get_info()
+            info = await operation
+            assert info.name == "Test-Name"
+            assert client.connected
+            assert not errors
+    assert [api for api, _ in kettle.requests] == (["45", "36"] if renaming else ["36"])
+
+
+async def test_stop_queued_during_failed_probe_uses_new_session(serve: Any) -> None:
+    """FR-LIB-009, SR-003: an unsent Stop can proceed after a failed probe."""
+    kettle = FakeKettle({"3A": ACK})
+    client = await _client(serve, kettle, client_timeout=0.15)
+    client.push_timeout = 0.06
+    errors = []
+
+    async with client:
+        await client.async_connect(lambda _: None, errors.append)
+        await asyncio.wait_for(kettle.request_received.wait(), 1)
+        assert kettle.requests == [("36", b"")]
+        await client.async_stop()
+        assert kettle.requests == [("36", b""), ("3A", b"")]
+        assert len(kettle.keep_connect) == 2
+        assert client.connected
+    assert len(errors) == 1
+    assert isinstance(errors[0], AppKettleTimeoutError)
+
+
 @pytest.mark.parametrize("matching_serial", [True, False])
 async def test_probe_status_without_resumed_push_expires_without_another_probe(
     serve: Any, *, matching_serial: bool

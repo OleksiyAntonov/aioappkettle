@@ -16,7 +16,9 @@ SPDX-License-Identifier: Apache-2.0
   API 36 probe with a single timeout covering send and receive. A valid
   status response grants one more 45-second push grace period. Only a
   confirmed push (`wifi_cmd` 62 without `app_cmd`) resets the push deadline
-  and probe budget, including when drained behind a command reply. Release
+  and probe budget, including when drained behind a command reply. The
+  reader does not acquire the client lock; only pending TCP replies prevent
+  probing, and new TCP exchanges wait for a running probe. Release
   the reader/socket on disconnect. Standalone calls still release their
   connection after each exchange. Reconnection must never replay commands
   (FR-LIB-009, NFR-PERF-001, SR-004, SR-005, SR-012).
