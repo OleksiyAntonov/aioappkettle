@@ -72,6 +72,8 @@ after disconnection still requires `async_connect` first.
 Once an operation acquires the client lock, waiting for a running probe,
 reconnecting, and sending requests and receiving replies all share its
 configured `timeout`. Timing out while waiting does not stop the probe.
+Explicitly cancelling the operation while it waits for a probe closes the
+persistent session and calls `on_disconnect`.
 
 Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain (see [Network requirements](#network-requirements)).

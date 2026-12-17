@@ -98,7 +98,7 @@ def test_parse_reply_reference_layout() -> None:
 @pytest.mark.parametrize(
     ("device_status", "on_base", "level"),
     [
-        # Captured on iot-sarah: 1000 ml on base, and lifted off the base.
+        # Observed with 1000 ml on the base, then lifted off.
         ("00030000206403440000", True, 836),
         ("00000000106400000000", False, None),
         ("0003", None, None),
@@ -141,7 +141,7 @@ def test_parse_reply_rejects_malformed(payload: bytes, message: str) -> None:
         parse_discovery_reply(DiscoveryReply("192.0.2.10", payload))
 
 
-@pytest.mark.parametrize("name", ["Küche", "Кухня", "A" * 33, " AK_Test "])
+@pytest.mark.parametrize("name", ["Küche", "Кухня", "A" * 33, " AK_Test "])  # cspell:ignore Кухня
 def test_parse_literal_kettle_name(name: str) -> None:
     """FR-LIB-019: UTF-8 names remain literal, including existing oversized names."""
     details = json.dumps({"AP_ssid": name}, ensure_ascii=False)

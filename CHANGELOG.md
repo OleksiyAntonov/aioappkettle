@@ -32,6 +32,8 @@ The format follows
   after its handshake but before Stop was sent.
 - Use one operation timeout for probe waiting, reconnection and requests
   after acquiring the client lock.
+- Quarantine late status replies when a send is cancelled during drain.
+  Explicitly cancelling an operation waiting for a probe closes the session.
 
 ## [0.3.0] - 2026-12-16
 

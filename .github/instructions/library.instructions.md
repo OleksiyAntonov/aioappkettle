@@ -20,7 +20,10 @@ SPDX-License-Identifier: Apache-2.0
   command reply. If a status read times out or a push completes a read or
   probe, discard possible late status replies and reconnect before the
   next explicit API 36 exchange, including queued requests. Quarantine
-  starts before decoding if the API 36 waiter has been cancelled.
+  starts before decoding if the API 36 reply future or sending task has
+  been cancelled, even during a blocked send. Caller cancellation while
+  waiting for a probe invalidates the session; a caller deadline alone
+  does not cancel the independently bounded probe.
   Unattributed status cannot satisfy an exchange. Quarantined replies
   never update status but veto pending wake or heating writes if they
   conflict with the heating preconditions. Stop remains available.

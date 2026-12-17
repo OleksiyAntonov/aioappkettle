@@ -326,15 +326,17 @@ its handshake but its session then failed, a waiting command may reconnect
 before its first send. A command started after disconnection does not
 reconnect implicitly.
 After the handshake, unattributed API 36 frames cannot satisfy a read.
-Quarantine starts as soon as the reader sees a cancelled status waiter,
-even before the caller finishes unwinding. A quarantined reply can never
+Quarantine starts as soon as the reader sees cancellation of a status waiter
+or its sending task, including while transport drain is still blocked.
+A quarantined reply can never
 update status. If it disagrees with the accepted base position, state or
 keep-warm temperature eligibility, or cannot be decoded, it vetoes pending
 wake or heating writes on that connection. Stop is not vetoed.
 Another watchdog deadline closes the old connection
 rather than adding a second ambiguous API 36 request. Other commands,
 including Stop, may still use the connection while pushes continue. On EOF,
-socket or protocol failure, or request cancellation, the session is also
+socket or protocol failure, or caller cancellation (including while waiting
+for a probe), the session is also
 invalidated and `on_disconnect` is called once. A request timeout fails only
 that request while status still arrives: the session remembers the unanswered
 API code and discards its late reply. Because reply serials do not identify

@@ -14,7 +14,7 @@ from aioappkettle import normalize_host
     [
         (" 192.0.2.10 ", "192.0.2.10"),
         ("Kettle.Example.", "kettle.example"),
-        ("iot-sarah", "iot-sarah"),
+        ("iot-kettle", "iot-kettle"),
         ("kettle-01.iot.example", "kettle-01.iot.example"),
     ],
 )

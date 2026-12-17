@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 import logging
 import time
-from typing import Self
+from typing import NamedTuple, Self
 
 from .across import (
     AcrossReply,
@@ -345,6 +345,19 @@ class _Session:
             return reply, status
 
 
+class _ReplyWaiter(NamedTuple):
+    api: Api
+    serial: int
+    future: asyncio.Future[tuple[AcrossReply, KettleStatus | None]]
+    sender: asyncio.Task[object] | None
+    initial_cancellations: int
+
+    def cancellation_requested(self) -> bool:
+        return self.future.cancelled() or (
+            self.sender is not None and self.sender.cancelling() > self.initial_cancellations
+        )
+
+
 class _PushSession(_Session):
     """Single reader dispatching push status independently of command replies."""
 
@@ -360,9 +373,7 @@ class _PushSession(_Session):
         self._allow_identityless_status_push = True
         self.on_status = on_status
         self.on_disconnect = on_disconnect
-        self._waiter: (
-            tuple[Api, int, asyncio.Future[tuple[AcrossReply, KettleStatus | None]]] | None
-        ) = None
+        self._waiter: _ReplyWaiter | None = None
         self._task: asyncio.Task[None] | None = None
         self._failure: AppKettleError | None = None
         self._status_probe_succeeded = False
@@ -395,8 +406,8 @@ class _PushSession(_Session):
 
     def _process_frame(self, frame: bytes) -> tuple[AcrossReply, KettleStatus | None, bool] | None:
         waiter = self._waiter
-        if waiter is not None and waiter[0] is Api.GET_STATUS and waiter[2].cancelled():
-            # The reader can run before the cancelled exchange's finally block.
+        if waiter is not None and waiter.api is Api.GET_STATUS and waiter.cancellation_requested():
+            # A cancelled drain may leave the reply future pending until sender cleanup.
             self._status_reply_pending = True
         return super()._process_frame(frame)
 
@@ -421,16 +432,16 @@ class _PushSession(_Session):
                     self.unanswered.discard(reply.api)
                     _LOGGER.debug("Discarding late reply to API %s", reply.api)
                     continue
+                waiter = self._waiter
                 if (
-                    self._waiter is not None
-                    and reply.api == self._waiter[0]
-                    and (self._waiter[0] is not Api.SET_NAME or reply.serial == self._waiter[1])
+                    waiter is not None
+                    and reply.api == waiter.api
+                    and (waiter.api is not Api.SET_NAME or reply.serial == waiter.serial)
+                    and not waiter.future.done()
                 ):
-                    future = self._waiter[2]
-                    if not future.done():
-                        if is_push:
-                            self._status_reply_pending = True
-                        await self._deliver_waiter_reply(reply, status, future)
+                    if is_push:
+                        self._status_reply_pending = True
+                    await self._deliver_waiter_reply(reply, status, waiter.future)
         except TimeoutError:
             self._record_protocol("status_timeout", timeout_s=self._client.push_timeout)
             self.fail(AppKettleTimeoutError("No kettle status within the push timeout"))
@@ -505,8 +516,8 @@ class _PushSession(_Session):
         except AppKettleProtocolError:
             if (
                 self._waiter is not None
-                and self._waiter[2] is future
-                and self._waiter[0] is not Api.GET_STATUS
+                and self._waiter.future is future
+                and self._waiter.api is not Api.GET_STATUS
                 and not reply.accepted
                 and not future.done()
             ):
@@ -526,8 +537,8 @@ class _PushSession(_Session):
         self._writer.close()
         if self._task is not None and asyncio.current_task() is not self._task:
             self._task.cancel()
-        if self._waiter is not None and not self._waiter[2].done():
-            self._waiter[2].set_exception(error)
+        if self._waiter is not None and not self._waiter.future.done():
+            self._waiter.future.set_exception(error)
         self.on_disconnect(error)
 
     async def close(self) -> None:
@@ -581,7 +592,10 @@ class _PushSession(_Session):
             asyncio.get_running_loop().create_future()
         )
         serial = self._client.next_serial()
-        self._waiter = (api, serial, future)
+        sender = asyncio.current_task()
+        self._waiter = _ReplyWaiter(
+            api, serial, future, sender, sender.cancelling() if sender is not None else 0
+        )
         try:
             await self._async_send(api, content, serial=serial)
             reply, status = await future
@@ -832,9 +846,11 @@ class AppKettleClient:
             try:
                 async with asyncio.timeout(self.timeout) as deadline:
                     if self._persistent:
-                        push = self._push_session
-                        if push is not None and (push.connected or may_recover_session):
-                            await self._async_prepare_push(push, codes, deadline)
+                        active_push = self._push_session
+                        if active_push is not None and (
+                            active_push.connected or may_recover_session
+                        ):
+                            await self._async_prepare_push(active_push, codes, deadline)
                         active_push = self._push_session
                         if active_push is None:
                             raise AppKettleConnectionError("Kettle is disconnected")

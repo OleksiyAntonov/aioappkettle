@@ -1387,8 +1387,9 @@ async def test_stop_shares_timeout_with_probe_wait_and_replacement(
     assert connections == 2
 
 
-async def test_stop_timeout_while_waiting_does_not_cancel_probe(serve: Any) -> None:
-    """NFR-PERF-002: a caller's deadline does not end an independent probe."""
+@pytest.mark.parametrize("cancel_request", [False, True])
+async def test_stop_interrupted_while_waiting_for_probe(serve: Any, cancel_request: bool) -> None:
+    """FR-LIB-009 and NFR-PERF-002: distinguish caller cancellation from timeout."""
     kettle = FakeKettle({"3A": ACK})
     client = await _client(serve, kettle)
     client.push_timeout = 0.06
@@ -1397,6 +1398,18 @@ async def test_stop_timeout_while_waiting_does_not_cancel_probe(serve: Any) -> N
     async with client:
         await client.async_connect(lambda _: status_received.set(), errors.append)
         await asyncio.wait_for(kettle.request_received.wait(), 1)
+        if cancel_request:
+            stop = asyncio.create_task(client.async_stop())
+            await asyncio.sleep(0)
+            stop.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await stop
+            assert not client.connected
+            assert len(errors) == 1
+            assert isinstance(errors[0], AppKettleConnectionError)
+            assert kettle.requests == [("36", b"")]
+            await asyncio.wait_for(kettle.closed.wait(), 1)
+            return
         client.timeout = 0.05
         client.push_timeout = 2
         with pytest.raises(AppKettleTimeoutError):
@@ -1715,10 +1728,60 @@ async def test_cancelled_status_waiter_quarantines_before_exchange_cleanup(serve
         assert session._waiter is not None
         # Schedule the reader first, then cancel its waiter before either task runs.
         session._reader.feed_data(across_frame("36", READY_60_STATUS))
-        session._waiter[2].cancel()
+        session._waiter.future.cancel()
         with pytest.raises(asyncio.CancelledError):
             await pending
         assert updates == []
+
+
+@pytest.mark.parametrize("by_timeout", [False, True])
+async def test_cancelled_status_send_quarantines_reply_before_cleanup(
+    serve: Any, monkeypatch: pytest.MonkeyPatch, by_timeout: bool
+) -> None:
+    """FR-LIB-004/009: cancellation during drain leaves the reply future pending."""
+    kettle = FakeKettle({})
+    client = await _client(serve, kettle, client_timeout=0.1 if by_timeout else 2)
+    drain_started = asyncio.Event()
+    off_base = asyncio.Event()
+    updates = []
+
+    def on_status(status: Any) -> None:
+        updates.append(status.on_base)
+        if status.on_base is False:
+            off_base.set()
+
+    async def blocked_drain() -> None:
+        drain_started.set()
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            if by_timeout:
+                # Let the reader run before the timeout unwinds the exchange.
+                session._reader.feed_data(across_frame("36", READY_60_STATUS))
+                await asyncio.sleep(0)
+            raise
+
+    async with client:
+        await client.async_connect(on_status, lambda _: None)
+        session = client._push_session
+        assert session is not None
+        session._reader.feed_data(across_frame("36", OFF_BASE_STATUS))
+        await asyncio.wait_for(off_base.wait(), 1)
+        monkeypatch.setattr(session._writer, "drain", blocked_drain)
+        pending = asyncio.create_task(client.async_get_status())
+        await asyncio.wait_for(drain_started.wait(), 1)
+        waiter = session._waiter
+        assert waiter is not None
+        if not by_timeout:
+            # Wake the reader before cancelling the sender; cleanup has not run yet.
+            session._reader.feed_data(across_frame("36", READY_60_STATUS))
+            pending.cancel()
+            assert not waiter.future.done()
+        expected = AppKettleTimeoutError if by_timeout else asyncio.CancelledError
+        with pytest.raises(expected):
+            await pending
+        assert updates == [False]
+        assert client.connected is by_timeout
 
 
 @pytest.mark.parametrize("cancel_replacement", [False, True])

@@ -80,10 +80,11 @@ a fresh status establishes that position, standby (code 2) reports unknown
 position, temperature and water level, and the library refuses to start
 boiling. If a push finishes the probe or an explicit API 36 read, or an
 explicit read times out, the library discards possible late API 36 replies
-without applying their status, including when waiter cancellation precedes
-caller cleanup. After identity verification, an unattributed API 36 frame
-does not complete a request. A quarantined reply that conflicts with
-heating preconditions prevents any remaining wake or heating writes
+without applying their status, including when cancellation of the sender
+or reply future precedes caller cleanup. After identity verification, an
+unattributed API 36 frame does not complete a request. A quarantined reply
+that conflicts with heating preconditions prevents any remaining wake or
+heating writes
 on that connection. The next explicit API 36 exchange uses a new
 connection, including for requests queued during replacement. If the
 replacement completes its handshake but loses the session before a queued
