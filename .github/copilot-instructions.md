@@ -30,6 +30,8 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
 
 - `make setup` — `uv sync --python 3.14`
 - `make lint` / `make format` — ruff
+- `make markdownlint` / `make spell` — Markdown lint and cspell (English and
+  German); add project terms to the `words` list in `cspell.json`
 - `make typecheck` — strict mypy
 - `make reuse` — SPDX/REUSE compliance
 - `make test` — pytest with coverage (minimum 95 %); pytest-socket blocks

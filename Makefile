@@ -5,8 +5,10 @@ UV ?= uv
 PY ?= 3.14
 # Same rule engine (markdownlint 0.42.2) as the VS Code markdownlint extension.
 MARKDOWNLINT ?= npx --yes markdownlint-cli2@0.24.2
+# English and German dictionaries; the German one is imported by cspell.json.
+CSPELL ?= npx --yes -p cspell@10.7.0 -p @cspell/dict-de-de@4.1.5 cspell
 
-.PHONY: help setup markdownlint lint format typecheck reuse test traceability traceability-check docs docs-serve check build clean \
+.PHONY: help setup markdownlint spell lint format typecheck reuse test traceability traceability-check docs docs-serve check build clean \
 	version-show version-check version-bump version-major version-minor version-patch
 
 help: ## Show available targets
@@ -21,6 +23,9 @@ lint: ## Run ruff lint and format checks
 
 markdownlint: ## Lint all Markdown files (needs Node.js)
 	$(MARKDOWNLINT)
+
+spell: ## Spell-check all files in English and German (needs Node.js)
+	$(CSPELL) --no-progress --dot "**"
 
 format: ## Apply ruff fixes and formatting
 	$(UV) run ruff check --fix .
@@ -66,7 +71,7 @@ docs: ## Build the documentation site (warnings are errors)
 docs-serve: ## Serve the documentation with live reload on http://127.0.0.1:8000
 	$(UV) run sphinx-autobuild docs docs/_build/html
 
-check: lint markdownlint typecheck reuse test traceability-check version-check docs ## Run every local quality gate
+check: lint markdownlint spell typecheck reuse test traceability-check version-check docs ## Run every local quality gate
 
 build: ## Build the sdist and wheel
 	$(UV) build

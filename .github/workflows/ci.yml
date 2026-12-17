@@ -30,6 +30,7 @@ jobs:
         with:
           node-version: "24"
       - run: make markdownlint
+      - run: make spell
       - run: uv run mypy
       - run: uv run reuse lint
       - run: uv run python scripts/traceability.py --check

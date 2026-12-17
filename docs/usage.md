@@ -48,7 +48,33 @@ restart was shorter than the base's standby delay (about 180 s observed):
 otherwise the kettle may have been lifted meanwhile and the readings would be
 stale. The position holds only within one session: standalone calls and a
 reconnected persistent session start unknown again; the seed applies only
-until the first session ends.
+until the first session ends or the push watchdog detects silence.
+`async_boil` requires a confirmed on-base position before waking or heating.
+On a fresh standalone or reconnected persistent session, standby alone
+cannot establish that position. Without a confirmed position, the call
+raises `AppKettleCommandRejectedError` before sending wake (API 41) or boil
+(API 39). If the kettle is seated but reports only standby, reseat it and
+wait for status to confirm the position before requesting boil again.
+
+If a push completes a recovery probe or an explicit status read, or an
+explicit read times out, the next operation that requests API 36
+(`async_get_status`, `async_boil`, or `async_keep_warm_start`) opens a new
+connection before reading status.
+This keeps a late reply from satisfying the new request. A successful replacement
+is silent; a failed or cancelled replacement notifies `on_disconnect`.
+If a discarded reply conflicts with the status used to authorize heating,
+the operation rejects any remaining wake or heating command. Stop does
+not read status first and can still use the existing connection. No
+command is replayed.
+A Stop queued during replacement can open a fresh connection if the new
+session drops after its handshake, before Stop is sent. A call started
+after disconnection still requires `async_connect` first.
+Once an operation acquires the client lock, waiting for a running probe,
+reconnecting, and sending requests and receiving replies all share its
+configured `timeout`. Timing out while waiting does not stop the probe.
+Explicitly cancelling the operation while it waits for a probe closes the
+persistent session and calls `on_disconnect`.
+
 Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain (see [Network requirements](#network-requirements)).
 Enable the `aioappkettle` logger at debug level for troubleshooting;

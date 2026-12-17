@@ -60,6 +60,7 @@ async def test_async_discover_sends_probe_and_closes() -> None:
         replies = await async_discover(listen_time=0, broadcast_address="192.0.2.255")
     assert endpoint.call_args.kwargs["allow_broadcast"] is True
     assert endpoint.call_args.kwargs["local_addr"] == ("0.0.0.0", 15103)
+    transport.sendto.assert_called_once()
     data, target = transport.sendto.call_args.args
     assert data.startswith(b"Probe#")
     assert target == ("192.0.2.255", 15103)
@@ -98,7 +99,7 @@ def test_parse_reply_reference_layout() -> None:
 @pytest.mark.parametrize(
     ("device_status", "on_base", "level"),
     [
-        # Captured on iot-sarah: 1000 ml on base, and lifted off the base.
+        # Observed with 1000 ml on the base, then lifted off.
         ("00030000206403440000", True, 836),
         ("00000000106400000000", False, None),
         ("0003", None, None),
@@ -141,7 +142,7 @@ def test_parse_reply_rejects_malformed(payload: bytes, message: str) -> None:
         parse_discovery_reply(DiscoveryReply("192.0.2.10", payload))
 
 
-@pytest.mark.parametrize("name", ["Küche", "Кухня", "A" * 33, " AK_Test "])
+@pytest.mark.parametrize("name", ["Küche", "Кухня", "A" * 33, " AK_Test "])  # cspell:ignore Кухня
 def test_parse_literal_kettle_name(name: str) -> None:
     """FR-LIB-019: UTF-8 names remain literal, including existing oversized names."""
     details = json.dumps({"AP_ssid": name}, ensure_ascii=False)
@@ -182,6 +183,7 @@ async def test_probe_host_unicast_from_discovery_port() -> None:
         reply = await async_probe_host("192.0.2.10", listen_time=1)
     assert create.call_args.kwargs["local_addr"] == ("0.0.0.0", 15103)
     assert "allow_broadcast" not in create.call_args.kwargs
+    transport.sendto.assert_called_once()
     data, target = transport.sendto.call_args.args
     assert data.startswith(b"Probe#")
     assert target == ("192.0.2.10", 15103)
@@ -199,6 +201,7 @@ async def test_probe_host_times_out() -> None:
 
     with patch.object(loop, "create_datagram_endpoint", side_effect=endpoint):
         assert await async_probe_host("192.0.2.10", listen_time=0.01) is None
+    transport.sendto.assert_called_once()
     transport.close.assert_called_once()
 
 

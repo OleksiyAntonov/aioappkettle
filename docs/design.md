@@ -161,15 +161,15 @@ position. A caller can seed the position with `AppKettleClient(on_base=...)`,
 for example after a restart shorter than the base's standby delay; the seed
 is treated like a confirmed position until a status establishes one. With no
 preceding or seeded position, standby position and its measurements remain
-unknown. Each status frame is decoded once, in receive order, by the session
+unknown. Each accepted status frame is decoded once, in receive order, by the session
 reader, whichever exchange consumes it: the first frame after `KeepConnect`,
 frames skipped while awaiting another reply and pushed frames all count, and
 a persistent request reuses the reader's decoded status. Frames from another
 kettle (an unverified IMEI read) never change position. Position holds only
 within one continuous session: it is forgotten when a standalone exchange
-ends or a persistent session closes or fails, because the kettle may be lifted
-while no status arrives; the next session starts unknown, and a constructor
-seed applies only until the first session ends. Unknown state codes do not
+ends or a persistent session closes, fails or reaches its push deadline,
+because the kettle may be lifted while no status arrives. A constructor
+seed applies only until the first such invalidation. Unknown state codes do not
 change the last confirmed position, but their measurements remain unknown.
 In needs re-seat, the temperature remains available but the potentially
 unreliable level is hidden.
@@ -290,15 +290,60 @@ runs its requests under the client lock and closes the socket.
 on_disconnect)` opens one session; repeated connects reuse it. `_PushSession`
 owns the only reader: it passes every valid API 36 block to `on_status` and
 separately resolves the current request's future when the API matches.
-Kettle-side push serials are independent of request serials, so replies are
-matched by API, not serial. A status push can satisfy a status read but never
-a command acknowledgement. On EOF, socket or protocol failure, request
-cancellation, or 45 seconds without valid status, the session is
-invalidated and `on_disconnect` is called once. Only valid status resets the
-watchdog. A request timeout fails only that request while status still
-arrives: the session remembers the unanswered API code and discards its late
-reply. Because reply serials do not identify the request, the same command is
-never sent again on that session; sending it again opens a new session.
+Kettle-side push serials are independent of request serials, so command
+replies are matched by API, not serial. A status push can satisfy a status
+read but never a command acknowledgement. After 45 seconds without a valid
+push, the reader sends one read-only API 36 probe on the same connection.
+The request timeout covers the send (including transport drain) and response
+wait. The probe takes its timeout from the client when it starts; its timeout
+event reports that same value even if the setting changes while it runs.
+A valid status that cannot be identified as a push grants one 45-second
+push grace period, regardless of its serial. Only an identity-validated
+`wifi_cmd` `62` status without `app_cmd` resets the silence deadline,
+including during the probe or behind a buffered command reply. An explicit
+status reply neither extends the grace period nor restores the probe budget.
+A push does not authorize another probe on a connection with a possible
+late API 36 reply.
+If the probe or the grace period expires, the session is invalidated.
+The reader never waits for the client lock. An idle TCP session can probe
+while UDP discovery or rename read-back holds that lock. A TCP request
+already awaiting a reply (including an outstanding late reply) prevents a
+probe on that deadline. New exchanges wait for the bounded probe to finish
+before sending, so their replies are not consumed by the probe. After the
+client lock is acquired, probe waiting, connection preparation and all
+requests in the operation share one timeout (NFR-PERF-002). Expiry while
+waiting leaves the independently bounded probe running. If the probe closes
+the session, a command queued while connected may open a new session before
+its first send, using the remaining time.
+On the push deadline the reader clears the remembered base position and
+latest status before probing. Standby (code 2) cannot restore that position,
+and boiling requires a confirmed on-base state before and after any wake.
+If a push completes the probe or an explicit API 36 read, or if an explicit
+read times out, only pushes may update the old connection's status. The
+next explicit API 36 exchange reconnects first. A successful replacement
+is silent; failure or cancellation notifies `on_disconnect`. Queued
+requests check the current session after acquiring the lock, even if they
+were queued while a replacement was opening. If that replacement completed
+its handshake but its session then failed, a waiting command may reconnect
+before its first send. A command started after disconnection does not
+reconnect implicitly.
+After the handshake, unattributed API 36 frames cannot satisfy a read.
+Quarantine starts as soon as the reader sees cancellation of a status waiter
+or its sending task, including while transport drain is still blocked.
+A quarantined reply can never
+update status. If it disagrees with the accepted base position, state or
+keep-warm temperature eligibility, or cannot be decoded, it vetoes pending
+wake or heating writes on that connection. Stop is not vetoed.
+Another watchdog deadline closes the old connection
+rather than adding a second ambiguous API 36 request. Other commands,
+including Stop, may still use the connection while pushes continue. On EOF,
+socket or protocol failure, or caller cancellation (including while waiting
+for a probe), the session is also
+invalidated and `on_disconnect` is called once. A request timeout fails only
+that request while status still arrives: the session remembers the unanswered
+API code and discards its late reply. Because reply serials do not identify
+the request, the same command is never sent again on that session; sending it
+again opens a new session.
 An external session failure cancels the reader before `on_disconnect`, so
 buffered pushes cannot restore state or arrive after the disconnect callback.
 When a request waiter expires while the reader is yielding to transport
@@ -352,8 +397,9 @@ exposes the IP address of the current persistent session.
   requests with an `asyncio.Lock` and uses at most one connection (SR-005).
   `async_check_connection` returns the connection time of a healthy
   persistent session instead of opening a second socket (FR-LIB-007).
-- Handshakes and whole request sequences are bounded by `asyncio.timeout`
-  (default 10 s); the reader uses a separate 45 s valid-status deadline
+- Handshakes, whole request sequences and a silent-session status probe are
+  bounded by `asyncio.timeout` (default 10 s); the reader uses a separate
+  45 s push deadline and one post-probe push grace period
   (NFR-PERF-002). It buffers at most 64 KiB of incomplete framing.
 - A process-wide lock allows one discovery probe at a time.
 
@@ -417,10 +463,11 @@ Queue insertion never awaits. A full queue replaces its oldest record and
 the incoming record with an explicit loss marker and logs an error; the
 consumer must treat that capture as incomplete. The integration owns file
 rotation, opt-in persistence and capture IDs across restarts. The existing
-single-reader dispatch, 45-second status watchdog and command behavior are
-unchanged. Synthetic tests verify traffic preservation, privacy, repeated
-statuses, timeout/closure observations and overflow; owner-run journal
-verification is pending.
+single-reader dispatch, 45-second status watchdog and command behavior remain;
+a single read-only status probe runs only after a watchdog
+timeout. Synthetic tests verify traffic preservation, privacy, repeated
+statuses, probe outcomes, timeout/closure observations and overflow; owner-run
+journal verification is pending.
 
 - **Runtime:** Python 3.14 standard library only.
 - **Development tools:** ruff (MIT), mypy (MIT), pytest (MIT),

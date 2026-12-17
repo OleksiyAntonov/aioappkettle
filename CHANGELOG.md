@@ -16,6 +16,26 @@ The format follows
 ### Changed
 
 - Target Dependabot version-update pull requests at `dev`.
+- Probe once with read-only API 36 after a persistent session stops receiving
+  status; keep the session for one push grace period after a successful probe.
+- Forget the base position on push silence. Boil now requires confirmed
+  on-base status. Standby alone on an unseeded standalone or reconnected
+  persistent session is rejected before wake (API 41).
+- Discard possible late status replies after a read times out or a push
+  completes a status read or recovery probe. Reconnect before the next
+  status-dependent operation, including queued reads. Successful replacement
+  is silent; failure or cancellation notifies the disconnect callback.
+- Ignore unattributed status frames during reads. Reject pending wake or
+  heating commands when a quarantined reply conflicts with their status
+  preconditions. Stop remains available.
+- Send a queued Stop on a fresh connection if a replacement session dies
+  after its handshake but before Stop was sent.
+- Use one operation timeout for probe waiting, reconnection and requests
+  after acquiring the client lock.
+- Quarantine late status replies when a send is cancelled during drain.
+  Explicitly cancelling an operation waiting for a probe closes the session.
+- Report the timeout used by the running status probe, not the current
+  setting if it changed after the probe started.
 
 ## [0.3.0] - 2026-12-16
 
