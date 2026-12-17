@@ -48,7 +48,18 @@ restart was shorter than the base's standby delay (about 180 s observed):
 otherwise the kettle may have been lifted meanwhile and the readings would be
 stale. The position holds only within one session: standalone calls and a
 reconnected persistent session start unknown again; the seed applies only
-until the first session ends.
+until the first session ends or the push watchdog detects silence.
+`async_boil` requires a confirmed on-base position before waking or heating;
+an unseeded connection that reports only standby rejects the call. If the
+kettle is seated but reports only standby, reseat it and wait for status to
+confirm the position before requesting boil again.
+
+If a push completes a recovery probe, or an explicit status read times out,
+the next operation that requests API 36 (`async_get_status`, `async_boil`,
+or `async_keep_warm_start`) opens a new connection before reading status.
+This keeps a late reply from satisfying the new request. Stop does not read
+status first and can still use the existing connection. No command is replayed.
+
 Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain (see [Network requirements](#network-requirements)).
 Enable the `aioappkettle` logger at debug level for troubleshooting;

@@ -161,15 +161,15 @@ position. A caller can seed the position with `AppKettleClient(on_base=...)`,
 for example after a restart shorter than the base's standby delay; the seed
 is treated like a confirmed position until a status establishes one. With no
 preceding or seeded position, standby position and its measurements remain
-unknown. Each status frame is decoded once, in receive order, by the session
+unknown. Each accepted status frame is decoded once, in receive order, by the session
 reader, whichever exchange consumes it: the first frame after `KeepConnect`,
 frames skipped while awaiting another reply and pushed frames all count, and
 a persistent request reuses the reader's decoded status. Frames from another
 kettle (an unverified IMEI read) never change position. Position holds only
 within one continuous session: it is forgotten when a standalone exchange
-ends or a persistent session closes or fails, because the kettle may be lifted
-while no status arrives; the next session starts unknown, and a constructor
-seed applies only until the first session ends. Unknown state codes do not
+ends or a persistent session closes, fails or reaches its push deadline,
+because the kettle may be lifted while no status arrives. A constructor
+seed applies only until the first such invalidation. Unknown state codes do not
 change the last confirmed position, but their measurements remain unknown.
 In needs re-seat, the temperature remains available but the potentially
 unreliable level is hidden.
@@ -297,9 +297,11 @@ push, the reader sends one read-only API 36 probe on the same connection.
 The request timeout covers the send (including transport drain) and response
 wait. A valid status that cannot be identified as a push grants one 45-second
 push grace period, regardless of its serial. Only an identity-validated
-`wifi_cmd` `62` status without `app_cmd` rearms the watchdog, including a push
-received during the probe or buffered behind a command reply. An explicit
+`wifi_cmd` `62` status without `app_cmd` resets the silence deadline,
+including during the probe or behind a buffered command reply. An explicit
 status reply neither extends the grace period nor restores the probe budget.
+A push does not authorize another probe on a connection with a possible
+late API 36 reply.
 If the probe or the grace period expires, the session is invalidated.
 The reader never waits for the client lock. An idle TCP session can probe
 while UDP discovery or rename read-back holds that lock. A TCP request
@@ -311,11 +313,12 @@ session before its first send.
 On the push deadline the reader clears the remembered base position and
 latest status before probing. Standby (code 2) cannot restore that position,
 and boiling requires a confirmed on-base state before and after any wake.
-If a push completes the probe, only pushes may update the old connection's
-status. An explicit exchange that needs API 36 reconnects first; another
-watchdog deadline closes the old connection rather than adding a second
-ambiguous API 36 request. Other commands, including Stop, may still use the
-connection while pushes continue. On EOF,
+If a push completes the probe, or an explicit API 36 read times out, only
+pushes may update the old connection's status. An explicit exchange that
+needs API 36 reconnects first without reporting a new timeout for replacing
+the old connection. Another watchdog deadline closes the old connection
+rather than adding a second ambiguous API 36 request. Other commands,
+including Stop, may still use the connection while pushes continue. On EOF,
 socket or protocol failure, or request cancellation, the session is also
 invalidated and `on_disconnect` is called once. A request timeout fails only
 that request while status still arrives: the session remembers the unanswered

@@ -123,8 +123,8 @@ class _Session:
         # Newest status received on this session, decoded once per frame in
         # receive order (FR-LIB-004).
         self.latest_status: KettleStatus | None = None
-        # A probe can finish on a push without consuming its solicited reply.
-        self._probe_reply_pending = False
+        # A timed-out read or a probe completed by a push can leave a late reply.
+        self._status_reply_pending = False
 
     def _check_identity(self, imei: object) -> None:
         """Remember the IMEI the kettle reports and reject another kettle (FR-LIB-011)."""
@@ -170,8 +170,8 @@ class _Session:
         )
         status = None
         push_envelope = payload.get("wifi_cmd") == "62" and "app_cmd" not in payload
-        if reply.api == Api.GET_STATUS and self._probe_reply_pending and not push_envelope:
-            _LOGGER.debug("Discarding possible late status probe reply")
+        if reply.api == Api.GET_STATUS and self._status_reply_pending and not push_envelope:
+            _LOGGER.debug("Discarding possible late status reply")
             return None
         identity_validated = imei == self._client.imei or (
             self._allow_identityless_status_push
@@ -393,13 +393,13 @@ class _PushSession(_Session):
 
     def requires_reconnect(self, apis: set[str]) -> bool:
         return bool(apis & self.unanswered) or (
-            self._probe_reply_pending and Api.GET_STATUS.value in apis
+            self._status_reply_pending and Api.GET_STATUS.value in apis
         )
 
     async def _async_probe_after_silence(self) -> None:
         self._client._forget_position()  # noqa: SLF001
         self.latest_status = None
-        if self._waiter is not None or self.unanswered or self._probe_reply_pending:
+        if self._waiter is not None or self.unanswered or self._status_reply_pending:
             raise AppKettleTimeoutError("No status while a request is pending")
         # The reader must not wait on the client lock: an operation may hold
         # it while doing UDP I/O or waiting for the reader to dispatch a reply.
@@ -424,7 +424,7 @@ class _PushSession(_Session):
                 continue
             if is_push:
                 # Serials cannot prove that a later status is the probe reply.
-                self._probe_reply_pending = True
+                self._status_reply_pending = True
             else:
                 self._status_probe_succeeded = True
                 self._set_push_deadline()
@@ -552,7 +552,9 @@ class _PushSession(_Session):
                 future.exception()
             else:
                 future.cancel()
-                if api is not Api.GET_STATUS:
+                if api is Api.GET_STATUS:
+                    self._status_reply_pending = True
+                else:
                     self.unanswered.add(api.value)
             self._waiter = None
 
@@ -734,6 +736,19 @@ class AppKettleClient:
         self._serial = self._serial % _MAX_SERIAL + 1
         return self._serial
 
+    async def _async_prepare_push(self, push: _PushSession, codes: set[str]) -> None:
+        await push.wait_for_probe()
+        if not push.connected:
+            # The queued operation was never sent, so a reconnect is not a retry.
+            _LOGGER.debug("Kettle session closed while a command was queued; reconnecting")
+        elif push.requires_reconnect(codes):
+            _LOGGER.debug("Possible late reply; reconnecting before sending request")
+            if codes & push.unanswered:
+                push.fail(AppKettleTimeoutError("Kettle request timed out"))
+        else:
+            return
+        await self._async_open_push(push.on_status, push.on_disconnect)
+
     @asynccontextmanager
     async def _async_session(self, commands: Iterable[Api] = ()) -> AsyncIterator[_Session]:
         """Open one connection, wait until the kettle is ready and close it.
@@ -753,19 +768,7 @@ class AppKettleClient:
         async with self._lock:
             push = self._push_session
             if self._persistent and requested_while_connected and push is not None:
-                await push.wait_for_probe()
-                if not push.connected:
-                    # An earlier command invalidated the session while this one
-                    # was queued. It has not been sent yet, so sending it on a
-                    # new session is not a retry (SR-003, SR-004).
-                    _LOGGER.debug("Kettle session closed while a command was queued; reconnecting")
-                    await self._async_open_push(push.on_status, push.on_disconnect)
-                elif push.requires_reconnect(codes):
-                    # A late reply to the earlier, unanswered request must not
-                    # confirm this one; use a new session.
-                    _LOGGER.debug("Earlier request is unanswered; reconnecting before resending")
-                    push.fail(AppKettleTimeoutError("Kettle request timed out"))
-                    await self._async_open_push(push.on_status, push.on_disconnect)
+                await self._async_prepare_push(push, codes)
             try:
                 async with asyncio.timeout(self.timeout):
                     if self._persistent:
@@ -920,10 +923,11 @@ class AppKettleClient:
         """Start heating after an explicit user request (SR-001).
 
         The ranges are checked before any connection is opened (SR-008). One
-        session reads the status, refuses a kettle off its base, wakes the
-        kettle (API 41) unless it is already heating or keeping warm and
-        sends the boil command (API 39). Non-idempotent: nothing is retried
-        (SR-004).
+        session reads the status and requires a confirmed on-base position,
+        including after a wake (API 41) if needed, before sending API 39.
+        Standby alone does not establish position on an unseeded connection.
+        If the old session may still receive a late status reply, this call
+        opens a new connection before reading status. Nothing is retried (SR-004).
         """
         target = _validate_range(
             "target_temperature_c",

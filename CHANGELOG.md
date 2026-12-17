@@ -18,6 +18,11 @@ The format follows
 - Target Dependabot version-update pull requests at `dev`.
 - Probe once with read-only API 36 after a persistent session stops receiving
   status; keep the session for one push grace period after a successful probe.
+- Forget the base position on push silence. Boil now requires confirmed
+  on-base status; standby alone is insufficient on an unseeded connection.
+- Discard possible late status replies after a read times out or a push
+  completes the recovery probe. Reconnect before the next status-dependent
+  operation without reporting a new timeout for that replacement.
 
 ## [0.3.0] - 2026-12-16
 

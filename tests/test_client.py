@@ -781,10 +781,11 @@ async def test_boil_off_base_is_refused(serve: Any) -> None:
     assert [api for api, _ in kettle.requests] == ["36"]
 
 
-async def test_boil_after_off_base_standby_is_refused(serve: Any) -> None:
+@pytest.mark.parametrize("on_base", [False, None])
+async def test_boil_after_off_base_standby_is_refused(serve: Any, on_base: bool | None) -> None:
     kettle = FakeKettle({"36": STANDBY_STATUS})
     client = AppKettleClient(
-        "127.0.0.1", "123", port=await serve(kettle.handler), timeout=2, on_base=False
+        "127.0.0.1", "123", port=await serve(kettle.handler), timeout=2, on_base=on_base
     )
 
     with pytest.raises(AppKettleCommandRejectedError, match="base"):
@@ -1414,12 +1415,17 @@ async def test_standby_after_push_silence_forgets_base_position(serve: Any) -> N
     assert kettle.requests == [("36", b"")] * 3
 
 
-async def test_late_probe_reply_is_discarded_before_next_status_exchange(serve: Any) -> None:
+@pytest.mark.parametrize("timed_out_read", [False, True])
+async def test_late_status_reply_is_discarded_before_next_exchange(
+    serve: Any, *, timed_out_read: bool
+) -> None:
     """FR-LIB-005, FR-LIB-009: a late ready reply cannot undo an off-base push."""
     connections = 0
     requests: list[tuple[int, str]] = []
     off_base = asyncio.Event()
     updates = []
+    errors = []
+    push = encode_frame({"wifi_cmd": "62", "data3": build_across("36", 99, OFF_BASE_STATUS)})
 
     async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         nonlocal connections
@@ -1432,13 +1438,15 @@ async def test_late_probe_reply_is_discarded_before_next_status_exchange(serve: 
                 request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
                 requests.append((connection, request.api))
                 if request.api == "36" and connection == 1:
-                    push = encode_frame(
-                        {"wifi_cmd": "62", "data3": build_across("36", 99, OFF_BASE_STATUS)}
-                    )
-                    writer.write(push + across_frame("36", READY_60_STATUS, serial=request.serial))
+                    if not timed_out_read:
+                        writer.write(
+                            push + across_frame("36", READY_60_STATUS, serial=request.serial)
+                        )
                 elif request.api == "36":
                     writer.write(across_frame("36", OFF_BASE_STATUS))
                 else:
+                    if timed_out_read:
+                        writer.write(push + across_frame("36", READY_60_STATUS))
                     writer.write(across_frame(request.api, ACK))
                 await writer.drain()
         except asyncio.IncompleteReadError:
@@ -1449,14 +1457,25 @@ async def test_late_probe_reply_is_discarded_before_next_status_exchange(serve: 
         if status.on_base is False:
             off_base.set()
 
-    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), push_timeout=0.1)
+    client = AppKettleClient(
+        "127.0.0.1",
+        "123",
+        port=await serve(handler),
+        timeout=0.1,
+        push_timeout=0.5 if timed_out_read else 0.1,
+    )
     async with client:
-        await client.async_connect(on_status, lambda _: None)
-        await asyncio.wait_for(off_base.wait(), 1)
+        await client.async_connect(on_status, errors.append)
+        if timed_out_read:
+            with pytest.raises(AppKettleTimeoutError):
+                await client.async_get_status()
+        else:
+            await asyncio.wait_for(off_base.wait(), 1)
         await client.async_stop()
         assert updates == [False]
         with pytest.raises(AppKettleCommandRejectedError, match="base"):
             await client.async_boil(80)
+        assert not errors
     assert requests == [(1, "36"), (1, "3A"), (2, "36")]
 
 

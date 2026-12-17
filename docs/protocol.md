@@ -61,10 +61,12 @@ and consumes pushed status updates. After 45 seconds without a valid push,
 it makes one read-only API 36 request. The send and response wait share one
 timeout. A valid status not identified as a push keeps the session for one
 additional 45-second push grace period. Only the observed push envelope
-(`wifi_cmd` `62` without `app_cmd`) can rearm the watchdog; serials and
-explicit status replies cannot. A failed probe or expired grace period
-closes the session. The library never automatically replays a command. The default
-timeout for an exchange is 10 seconds; timeouts are configurable. These are
+(`wifi_cmd` `62` without `app_cmd`) can reset the silence deadline; serials
+and explicit status replies cannot. Even after a push, a possible late
+API 36 reply prevents another probe on the same connection. A failed probe or
+expired grace period closes the session. The library never automatically
+replays a command. The default timeout for an exchange is 10 seconds;
+timeouts are configurable. These are
 **profile** choices, not established device limits.
 
 UDP discovery, including the rename read-back, does not suppress recovery
@@ -74,10 +76,11 @@ new TCP exchanges wait for a running probe to finish before sending.
 Push silence invalidates the remembered base position before probing. Until
 a fresh status establishes that position, standby (code 2) reports unknown
 position, temperature and water level, and the library refuses to start
-boiling. If a push finishes the probe, the library discards possible late
-API 36 replies on that connection without applying their status. The next
-explicit API 36 exchange uses a new connection. Stop does not require that
-exchange and can still use the current session.
+boiling. If a push finishes the probe or an explicit API 36 read times out,
+the library discards possible late API 36 replies without applying their
+status. The next explicit API 36 exchange uses a new connection without
+reporting the replacement as a timeout. Stop does not require that exchange
+and can still use the current session.
 
 ## 3. Outer frame
 
