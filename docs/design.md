@@ -295,7 +295,9 @@ replies are matched by API, not serial. A status push can satisfy a status
 read but never a command acknowledgement. After 45 seconds without a valid
 push, the reader sends one read-only API 36 probe on the same connection.
 The request timeout covers the send (including transport drain) and response
-wait. A valid status that cannot be identified as a push grants one 45-second
+wait. The probe takes its timeout from the client when it starts; its timeout
+event reports that same value even if the setting changes while it runs.
+A valid status that cannot be identified as a push grants one 45-second
 push grace period, regardless of its serial. Only an identity-validated
 `wifi_cmd` `62` status without `app_cmd` resets the silence deadline,
 including during the probe or behind a buffered command reply. An explicit

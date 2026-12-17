@@ -1226,7 +1226,8 @@ async def test_persistent_silence_times_out(
 ) -> None:
     """FR-LIB-009/018, SR-012: probe send and reply wait share a bounded timeout."""
     kettle = FakeKettle({})
-    client = await _client(serve, kettle, client_timeout=0.02)
+    probe_timeout = 0.1
+    client = await _client(serve, kettle, client_timeout=probe_timeout)
     client.push_timeout = 0.02
     queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue()
     client.set_protocol_queue(queue)
@@ -1243,6 +1244,8 @@ async def test_persistent_silence_times_out(
             session = client._push_session
             assert session is not None
             monkeypatch.setattr(session._writer, "drain", asyncio.Event().wait)
+        await asyncio.wait_for(kettle.request_received.wait(), 1)
+        client.timeout = 0.8
         await asyncio.wait_for(disconnected.wait(), 1)
         assert not client.connected
         assert not client._lock.locked()
@@ -1250,13 +1253,14 @@ async def test_persistent_silence_times_out(
     assert kettle.requests == [("36", b"")]
     assert client._on_base is None
     probe_events = [
-        event.event
+        event
         for event in (queue.get_nowait() for _ in range(queue.qsize()))
         if event.event.startswith("status_probe_")
     ]
-    assert probe_events == (
+    assert [event.event for event in probe_events] == (
         ["status_probe_timeout"] if blocked_send else ["status_probe_sent", "status_probe_timeout"]
     )
+    assert probe_events[-1].data["timeout_s"] == probe_timeout
 
 
 async def test_persistent_silence_probe_restores_status_and_command_access(serve: Any) -> None:

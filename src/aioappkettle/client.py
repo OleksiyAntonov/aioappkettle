@@ -469,11 +469,12 @@ class _PushSession(_Session):
         # The reader must not wait on the client lock: an operation may hold
         # it while doing UDP I/O or waiting for the reader to dispatch a reply.
         self._probe_finished.clear()
+        probe_timeout = self._client.timeout
         try:
-            async with asyncio.timeout(self._client.timeout):
+            async with asyncio.timeout(probe_timeout):
                 await self._async_probe_status()
         except TimeoutError as err:
-            self._record_protocol("status_probe_timeout", timeout_s=self._client.timeout)
+            self._record_protocol("status_probe_timeout", timeout_s=probe_timeout)
             raise AppKettleTimeoutError("Read-only status probe timed out") from err
         finally:
             self._probe_finished.set()

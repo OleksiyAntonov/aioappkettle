@@ -34,6 +34,8 @@ The format follows
   after acquiring the client lock.
 - Quarantine late status replies when a send is cancelled during drain.
   Explicitly cancelling an operation waiting for a probe closes the session.
+- Report the timeout used by the running status probe, not the current
+  setting if it changed after the probe started.
 
 ## [0.3.0] - 2026-12-16
 
