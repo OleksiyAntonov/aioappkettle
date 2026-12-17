@@ -17,9 +17,9 @@ SPDX-License-Identifier: Apache-2.0
   status response grants one more 45-second push grace period. Only a
   confirmed push (`wifi_cmd` 62 without `app_cmd`) resets the push deadline
   and normally restores the probe budget, including when drained behind a
-  command reply. After a timed-out status read or a probe completed by a
-  push, discard possible late status replies and reconnect silently before
-  the next explicit API 36 exchange. The
+  command reply. If a status read times out or a push completes a read or
+  probe, discard possible late status replies and reconnect before the
+  next explicit API 36 exchange. Notify the owner only if replacement fails. The
   reader does not acquire the client lock; only pending TCP replies prevent
   probing, and new TCP exchanges wait for a running probe. Release
   the reader/socket on disconnect. Standalone calls still release their

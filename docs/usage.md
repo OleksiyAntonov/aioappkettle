@@ -54,10 +54,12 @@ an unseeded connection that reports only standby rejects the call. If the
 kettle is seated but reports only standby, reseat it and wait for status to
 confirm the position before requesting boil again.
 
-If a push completes a recovery probe, or an explicit status read times out,
-the next operation that requests API 36 (`async_get_status`, `async_boil`,
-or `async_keep_warm_start`) opens a new connection before reading status.
-This keeps a late reply from satisfying the new request. Stop does not read
+If a push completes a recovery probe or an explicit status read, or an
+explicit read times out, the next operation that requests API 36
+(`async_get_status`, `async_boil`, or `async_keep_warm_start`) opens a new
+connection before reading status.
+This keeps a late reply from satisfying the new request. A successful replacement
+is silent; a failed replacement notifies `on_disconnect`. Stop does not read
 status first and can still use the existing connection. No command is replayed.
 
 Discovery replies are broadcast by the kettle, so they arrive only within its

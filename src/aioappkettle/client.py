@@ -123,7 +123,7 @@ class _Session:
         # Newest status received on this session, decoded once per frame in
         # receive order (FR-LIB-004).
         self.latest_status: KettleStatus | None = None
-        # A timed-out read or a probe completed by a push can leave a late reply.
+        # A read that times out or completes on a push can leave a late reply.
         self._status_reply_pending = False
 
     def _check_identity(self, imei: object) -> None:
@@ -177,7 +177,7 @@ class _Session:
             self._allow_identityless_status_push
             and self.reported_imei == self._client.imei
             and "imei" not in payload
-            and payload.get("wifi_cmd") == "62"
+            and push_envelope
         )
         if reply.api == Api.GET_STATUS and identity_validated:
             status = self._client._parse_status(reply.content)  # noqa: SLF001
@@ -376,6 +376,8 @@ class _PushSession(_Session):
                 ):
                     future = self._waiter[2]
                     if not future.done():
+                        if is_push:
+                            self._status_reply_pending = True
                         await self._deliver_waiter_reply(reply, status, future)
         except TimeoutError:
             self._record_protocol("status_timeout", timeout_s=self._client.push_timeout)
@@ -747,7 +749,11 @@ class AppKettleClient:
                 push.fail(AppKettleTimeoutError("Kettle request timed out"))
         else:
             return
-        await self._async_open_push(push.on_status, push.on_disconnect)
+        try:
+            await self._async_open_push(push.on_status, push.on_disconnect)
+        except AppKettleError as err:
+            push.fail(err)
+            raise
 
     @asynccontextmanager
     async def _async_session(self, commands: Iterable[Api] = ()) -> AsyncIterator[_Session]:

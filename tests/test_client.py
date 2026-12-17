@@ -639,14 +639,17 @@ async def test_unidentified_status_does_not_replace_position_in_live_session(
     assert not any(event.event == "status" for event in events)
 
 
-async def test_empty_imei_wifi_status_push_is_not_trusted(serve: Any) -> None:
-    """Only an omitted IMEI is allowed on pushes from the verified session."""
+@pytest.mark.parametrize("extra", [{"imei": ""}, {"app_cmd": "62"}])
+async def test_status_identity_exception_requires_valid_push(
+    serve: Any, extra: dict[str, str]
+) -> None:
+    """Only a genuine push from the verified session may omit its IMEI."""
     updates: list[Any] = []
     empty_imei_push = encode_frame(
         {
             "wifi_cmd": "62",
-            "imei": "",
             "data3": build_across("36", 170, OFF_BASE_STATUS),
+            **extra,
         }
     )
     port = await serve(
@@ -1415,9 +1418,9 @@ async def test_standby_after_push_silence_forgets_base_position(serve: Any) -> N
     assert kettle.requests == [("36", b"")] * 3
 
 
-@pytest.mark.parametrize("timed_out_read", [False, True])
+@pytest.mark.parametrize("scenario", ["probe", "timeout", "explicit_push"])
 async def test_late_status_reply_is_discarded_before_next_exchange(
-    serve: Any, *, timed_out_read: bool
+    serve: Any, scenario: str
 ) -> None:
     """FR-LIB-005, FR-LIB-009: a late ready reply cannot undo an off-base push."""
     connections = 0
@@ -1438,14 +1441,14 @@ async def test_late_status_reply_is_discarded_before_next_exchange(
                 request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
                 requests.append((connection, request.api))
                 if request.api == "36" and connection == 1:
-                    if not timed_out_read:
+                    if scenario != "timeout":
                         writer.write(
                             push + across_frame("36", READY_60_STATUS, serial=request.serial)
                         )
                 elif request.api == "36":
                     writer.write(across_frame("36", OFF_BASE_STATUS))
                 else:
-                    if timed_out_read:
+                    if scenario == "timeout":
                         writer.write(push + across_frame("36", READY_60_STATUS))
                     writer.write(across_frame(request.api, ACK))
                 await writer.drain()
@@ -1462,13 +1465,15 @@ async def test_late_status_reply_is_discarded_before_next_exchange(
         "123",
         port=await serve(handler),
         timeout=0.1,
-        push_timeout=0.5 if timed_out_read else 0.1,
+        push_timeout=0.1 if scenario == "probe" else 0.5,
     )
     async with client:
         await client.async_connect(on_status, errors.append)
-        if timed_out_read:
+        if scenario == "timeout":
             with pytest.raises(AppKettleTimeoutError):
                 await client.async_get_status()
+        elif scenario == "explicit_push":
+            assert (await client.async_get_status()).on_base is False
         else:
             await asyncio.wait_for(off_base.wait(), 1)
         await client.async_stop()
@@ -1477,6 +1482,34 @@ async def test_late_status_reply_is_discarded_before_next_exchange(
             await client.async_boil(80)
         assert not errors
     assert requests == [(1, "36"), (1, "3A"), (2, "36")]
+
+
+async def test_failed_status_session_replacement_notifies_owner(serve: Any) -> None:
+    """FR-LIB-009: notify once when a silent replacement fails its handshake."""
+    connections = 0
+    push = encode_frame({"wifi_cmd": "62", "data3": build_across("36", 99, OFF_BASE_STATUS)})
+    first_session = _scripted_kettle(across_frame("A4", b"\x00"), {"36": [push]})
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal connections
+        connections += 1
+        if connections == 1:
+            await first_session(reader, writer)
+        else:
+            await reader.readuntil(b"&&")
+            writer.close()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), timeout=1)
+    errors = []
+    async with client:
+        await client.async_connect(lambda _: None, errors.append)
+        assert (await client.async_get_status()).on_base is False
+        assert not errors
+        with pytest.raises(AppKettleConnectionError) as failure:
+            await client.async_get_status()
+        assert errors == [failure.value]
+        assert not client.connected
+    assert connections == 2
 
 
 async def test_persistent_command_timeout_keeps_session(serve: Any) -> None:

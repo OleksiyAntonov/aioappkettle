@@ -76,11 +76,12 @@ new TCP exchanges wait for a running probe to finish before sending.
 Push silence invalidates the remembered base position before probing. Until
 a fresh status establishes that position, standby (code 2) reports unknown
 position, temperature and water level, and the library refuses to start
-boiling. If a push finishes the probe or an explicit API 36 read times out,
-the library discards possible late API 36 replies without applying their
-status. The next explicit API 36 exchange uses a new connection without
-reporting the replacement as a timeout. Stop does not require that exchange
-and can still use the current session.
+boiling. If a push finishes the probe or an explicit API 36 read, or an
+explicit read times out, the library discards possible late API 36 replies
+without applying their status. The next explicit API 36 exchange uses a
+new connection. Successful replacement does not trigger a disconnect
+notification; a failed replacement reports its error. Stop does not require
+that exchange and can still use the current session.
 
 ## 3. Outer frame
 

@@ -21,8 +21,9 @@ The format follows
 - Forget the base position on push silence. Boil now requires confirmed
   on-base status; standby alone is insufficient on an unseeded connection.
 - Discard possible late status replies after a read times out or a push
-  completes the recovery probe. Reconnect before the next status-dependent
-  operation without reporting a new timeout for that replacement.
+  completes a status read or recovery probe. Reconnect before the next
+  status-dependent operation. Successful replacement is silent; failure
+  notifies the disconnect callback.
 
 ## [0.3.0] - 2026-12-16
 

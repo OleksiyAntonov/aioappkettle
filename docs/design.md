@@ -313,10 +313,11 @@ session before its first send.
 On the push deadline the reader clears the remembered base position and
 latest status before probing. Standby (code 2) cannot restore that position,
 and boiling requires a confirmed on-base state before and after any wake.
-If a push completes the probe, or an explicit API 36 read times out, only
-pushes may update the old connection's status. An explicit exchange that
-needs API 36 reconnects first without reporting a new timeout for replacing
-the old connection. Another watchdog deadline closes the old connection
+If a push completes the probe or an explicit API 36 read, or if an explicit
+read times out, only pushes may update the old connection's status. The
+next explicit API 36 exchange reconnects first. A successful replacement
+is silent; failure notifies `on_disconnect` with the connection error.
+Another watchdog deadline closes the old connection
 rather than adding a second ambiguous API 36 request. Other commands,
 including Stop, may still use the connection while pushes continue. On EOF,
 socket or protocol failure, or request cancellation, the session is also
