@@ -307,9 +307,12 @@ The reader never waits for the client lock. An idle TCP session can probe
 while UDP discovery or rename read-back holds that lock. A TCP request
 already awaiting a reply (including an outstanding late reply) prevents a
 probe on that deadline. New exchanges wait for the bounded probe to finish
-before sending, so their replies are not consumed by the probe. If the
-probe closes the session, a command queued while connected may open a new
-session before its first send.
+before sending, so their replies are not consumed by the probe. After the
+client lock is acquired, probe waiting, connection preparation and all
+requests in the operation share one timeout (NFR-PERF-002). Expiry while
+waiting leaves the independently bounded probe running. If the probe closes
+the session, a command queued while connected may open a new session before
+its first send, using the remaining time.
 On the push deadline the reader clears the remembered base position and
 latest status before probing. Standby (code 2) cannot restore that position,
 and boiling requires a confirmed on-base state before and after any wake.

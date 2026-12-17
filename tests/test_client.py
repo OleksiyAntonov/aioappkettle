@@ -1315,7 +1315,7 @@ async def test_probe_runs_during_udp_discovery(serve: Any, *, renaming: bool) ->
 async def test_stop_queued_during_failed_probe_uses_new_session(serve: Any) -> None:
     """FR-LIB-009, SR-003: an unsent Stop can proceed after a failed probe."""
     kettle = FakeKettle({"3A": ACK})
-    client = await _client(serve, kettle, client_timeout=0.15)
+    client = await _client(serve, kettle, client_timeout=0.05)
     client.push_timeout = 0.06
     errors = []
 
@@ -1323,12 +1323,96 @@ async def test_stop_queued_during_failed_probe_uses_new_session(serve: Any) -> N
         await client.async_connect(lambda _: None, errors.append)
         await asyncio.wait_for(kettle.request_received.wait(), 1)
         assert kettle.requests == [("36", b"")]
+        # The probe already has its own deadline; leave time for Stop to reconnect.
+        client.timeout = 0.3
         await client.async_stop()
         assert kettle.requests == [("36", b""), ("3A", b"")]
         assert len(kettle.keep_connect) == 2
         assert client.connected
     assert len(errors) == 1
     assert isinstance(errors[0], AppKettleTimeoutError)
+
+
+@pytest.mark.parametrize("delay_handshake", [True, False])
+async def test_stop_shares_timeout_with_probe_wait_and_replacement(
+    serve: Any, delay_handshake: bool
+) -> None:
+    """NFR-PERF-002: neither a new handshake nor an ACK receives a fresh budget."""
+    initial = FakeKettle({})
+    replacement_started = asyncio.Event()
+    stops: list[str] = []
+    connections = 0
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal connections
+        connections += 1
+        if connections == 1:
+            await initial.handler(reader, writer)
+            return
+        try:
+            await reader.readuntil(b"&&")
+            replacement_started.set()
+            if delay_handshake:
+                await asyncio.sleep(0.22)
+            writer.write(across_frame("A4", b"\x00"))
+            request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
+            stops.append(request.api)
+            if not delay_handshake:
+                await asyncio.sleep(0.22)
+            if not reader.at_eof():
+                writer.write(across_frame("3A", ACK))
+                await reader.read()
+        except asyncio.IncompleteReadError:
+            pass
+        finally:
+            writer.close()
+
+    errors = []
+    client = AppKettleClient(
+        "127.0.0.1", "123", port=await serve(handler), timeout=0.16, push_timeout=0.06
+    )
+    async with client:
+        await client.async_connect(lambda _: None, errors.append)
+        await asyncio.wait_for(initial.request_received.wait(), 1)
+        client.timeout = 0.3
+        client.push_timeout = 2
+        with pytest.raises(AppKettleTimeoutError):
+            await client.async_stop()
+        assert replacement_started.is_set()
+        assert client.connected is not delay_handshake
+        assert stops == ([] if delay_handshake else ["3A"])
+        assert initial.requests == [("36", b"")]
+        assert len(errors) == 1
+        assert isinstance(errors[0], AppKettleTimeoutError)
+    assert connections == 2
+
+
+async def test_stop_timeout_while_waiting_does_not_cancel_probe(serve: Any) -> None:
+    """NFR-PERF-002: a caller's deadline does not end an independent probe."""
+    kettle = FakeKettle({"3A": ACK})
+    client = await _client(serve, kettle)
+    client.push_timeout = 0.06
+    status_received = asyncio.Event()
+    errors = []
+    async with client:
+        await client.async_connect(lambda _: status_received.set(), errors.append)
+        await asyncio.wait_for(kettle.request_received.wait(), 1)
+        client.timeout = 0.05
+        client.push_timeout = 2
+        with pytest.raises(AppKettleTimeoutError):
+            await client.async_stop()
+        assert kettle.requests == [("36", b"")]
+        assert client.connected
+        assert not errors
+
+        assert kettle.writer is not None
+        kettle.writer.write(across_frame("36", READY_60_STATUS))
+        await kettle.writer.drain()
+        await asyncio.wait_for(status_received.wait(), 1)
+        await client.async_stop()
+        assert kettle.requests == [("36", b""), ("3A", b"")]
+        assert len(kettle.keep_connect) == 1
+        assert not errors
 
 
 @pytest.mark.parametrize("matching_serial", [True, False])

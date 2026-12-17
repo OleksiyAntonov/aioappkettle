@@ -30,6 +30,8 @@ The format follows
   preconditions. Stop remains available.
 - Send a queued Stop on a fresh connection if a replacement session dies
   after its handshake but before Stop was sent.
+- Use one operation timeout for probe waiting, reconnection and requests
+  after acquiring the client lock.
 
 ## [0.3.0] - 2026-12-16
 

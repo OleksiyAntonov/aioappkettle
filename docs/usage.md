@@ -69,6 +69,9 @@ command is replayed.
 A Stop queued during replacement can open a fresh connection if the new
 session drops after its handshake, before Stop is sent. A call started
 after disconnection still requires `async_connect` first.
+Once an operation acquires the client lock, waiting for a running probe,
+reconnecting, and sending requests and receiving replies all share its
+configured `timeout`. Timing out while waiting does not stop the probe.
 
 Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain (see [Network requirements](#network-requirements)).

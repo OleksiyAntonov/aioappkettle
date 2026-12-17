@@ -71,7 +71,9 @@ timeouts are configurable. These are
 
 UDP discovery, including the rename read-back, does not suppress recovery
 on an otherwise idle TCP session. A pending TCP reply prevents the probe;
-new TCP exchanges wait for a running probe to finish before sending.
+new TCP exchanges wait for a running probe to finish before sending. That
+wait, any connection replacement and the exchange itself share a single
+timeout after the client lock is acquired.
 
 Push silence invalidates the remembered base position before probing. Until
 a fresh status establishes that position, standby (code 2) reports unknown

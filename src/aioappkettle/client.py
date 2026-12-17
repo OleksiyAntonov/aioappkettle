@@ -783,7 +783,9 @@ class AppKettleClient:
         self._serial = self._serial % _MAX_SERIAL + 1
         return self._serial
 
-    async def _async_prepare_push(self, push: _PushSession, codes: set[str]) -> None:
+    async def _async_prepare_push(
+        self, push: _PushSession, codes: set[str], deadline: asyncio.Timeout
+    ) -> None:
         await push.wait_for_probe()
         if not push.connected:
             # The queued operation was never sent, so a reconnect is not a retry.
@@ -798,7 +800,10 @@ class AppKettleClient:
         try:
             await self._async_open_push(push.on_status, push.on_disconnect)
         except asyncio.CancelledError:
-            push.fail(AppKettleConnectionError("Kettle session replacement cancelled"))
+            if deadline.expired():
+                push.fail(AppKettleTimeoutError("Kettle session replacement timed out"))
+            else:
+                push.fail(AppKettleConnectionError("Kettle session replacement cancelled"))
             raise
         except AppKettleError as err:
             push.fail(err)
@@ -811,8 +816,8 @@ class AppKettleClient:
         """Open one connection, wait until the kettle is ready and close it.
 
         ``commands`` lists the commands the caller may send in this session.
-        The whole session, including every request, must finish within the
-        client timeout. Nothing is retried (SR-004).
+        After acquiring the lock, session preparation and all requests share
+        one client timeout. Nothing is retried (SR-004).
 
         On a persistent session that still receives status, a request without
         a reply in time raises :class:`AppKettleTimeoutError` but keeps the
@@ -823,15 +828,17 @@ class AppKettleClient:
         may_recover_session = self.connected or self._replacing_push
         codes = {api.value for api in commands}
         async with self._lock:
-            push = self._push_session
-            if self._persistent and push is not None and (push.connected or may_recover_session):
-                await self._async_prepare_push(push, codes)
+            active_push = None
             try:
-                async with asyncio.timeout(self.timeout):
+                async with asyncio.timeout(self.timeout) as deadline:
                     if self._persistent:
-                        if self._push_session is None:
+                        push = self._push_session
+                        if push is not None and (push.connected or may_recover_session):
+                            await self._async_prepare_push(push, codes, deadline)
+                        active_push = self._push_session
+                        if active_push is None:
                             raise AppKettleConnectionError("Kettle is disconnected")
-                        yield self._push_session
+                        yield active_push
                         return
                     reader, writer = await asyncio.open_connection(self.host, self.port)
                     try:
@@ -852,8 +859,8 @@ class AppKettleClient:
                     self._push_session.fail(AppKettleConnectionError(str(err)))
                 raise AppKettleConnectionError(f"Cannot reach {self.host}: {err}") from err
             except asyncio.CancelledError:
-                if self._push_session is not None:
-                    self._push_session.fail(AppKettleConnectionError("Kettle request cancelled"))
+                if active_push is not None:
+                    active_push.fail(AppKettleConnectionError("Kettle request cancelled"))
                 raise
 
     async def _async_command(self, api: Api) -> None:
