@@ -1224,10 +1224,12 @@ async def test_persistent_off_base_and_reconnect(serve: Any) -> None:
 async def test_persistent_silence_times_out(
     serve: Any, monkeypatch: pytest.MonkeyPatch, *, blocked_send: bool
 ) -> None:
-    """FR-LIB-009, SR-012: probe send and reply wait share a bounded timeout."""
+    """FR-LIB-009/018, SR-012: probe send and reply wait share a bounded timeout."""
     kettle = FakeKettle({})
     client = await _client(serve, kettle, client_timeout=0.02)
     client.push_timeout = 0.02
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue()
+    client.set_protocol_queue(queue)
     disconnected = asyncio.Event()
     errors = []
 
@@ -1247,6 +1249,14 @@ async def test_persistent_silence_times_out(
     assert isinstance(errors[0], AppKettleTimeoutError)
     assert kettle.requests == [("36", b"")]
     assert client._on_base is None
+    probe_events = [
+        event.event
+        for event in (queue.get_nowait() for _ in range(queue.qsize()))
+        if event.event.startswith("status_probe_")
+    ]
+    assert probe_events == (
+        ["status_probe_timeout"] if blocked_send else ["status_probe_sent", "status_probe_timeout"]
+    )
 
 
 async def test_persistent_silence_probe_restores_status_and_command_access(serve: Any) -> None:
@@ -1325,7 +1335,7 @@ async def test_stop_queued_during_failed_probe_uses_new_session(serve: Any) -> N
 async def test_probe_status_without_resumed_push_expires_without_another_probe(
     serve: Any, *, matching_serial: bool
 ) -> None:
-    """FR-LIB-009, SR-012: ambiguous status and explicit reads do not rearm the probe."""
+    """FR-LIB-009/018, SR-012: status replies do not rearm the probe."""
     requests: list[str] = []
 
     async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -1358,13 +1368,18 @@ async def test_probe_status_without_resumed_push_expires_without_another_probe(
 
     events = [queue.get_nowait() for _ in range(queue.qsize())]
     assert requests == ["36", "36"]
-    assert sum(event.event == "status_probe_sent" for event in events) == 1
-    assert any(event.event == "status_probe_grace_expired" for event in events)
+    probe_events = [event for event in events if event.event.startswith("status_probe_")]
+    assert [event.event for event in probe_events] == [
+        "status_probe_sent",
+        "status_probe_completed",
+        "status_probe_grace_expired",
+    ]
+    assert probe_events[1].data["result"] == "reply"
 
 
 @pytest.mark.parametrize("buffered_after_ack", [False, True])
 async def test_status_push_rearms_probe(serve: Any, *, buffered_after_ack: bool) -> None:
-    """FR-LIB-009: a push rearms the timer but an outstanding reply blocks probing."""
+    """FR-LIB-009/018: a push resets silence but an outstanding reply blocks probing."""
     requests: list[str] = []
     status_received = asyncio.Event()
     disconnected = asyncio.Event()
@@ -1395,6 +1410,8 @@ async def test_status_push_rearms_probe(serve: Any, *, buffered_after_ack: bool)
     client = AppKettleClient(
         "127.0.0.1", "123", port=await serve(handler), timeout=0.2, push_timeout=0.08
     )
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue()
+    client.set_protocol_queue(queue)
     updates = []
 
     def on_status(status: Any) -> None:
@@ -1411,6 +1428,12 @@ async def test_status_push_rearms_probe(serve: Any, *, buffered_after_ack: bool)
 
     assert requests == (["36", "3A", "36"] if buffered_after_ack else ["36"])
     assert updates == ([59, 60, 59] if buffered_after_ack else [60])
+    completions = [
+        event.data["result"]
+        for event in (queue.get_nowait() for _ in range(queue.qsize()))
+        if event.event == "status_probe_completed"
+    ]
+    assert completions == (["reply", "reply"] if buffered_after_ack else ["push_resumed"])
 
 
 async def test_standby_after_push_silence_forgets_base_position(serve: Any) -> None:

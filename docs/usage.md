@@ -49,10 +49,12 @@ otherwise the kettle may have been lifted meanwhile and the readings would be
 stale. The position holds only within one session: standalone calls and a
 reconnected persistent session start unknown again; the seed applies only
 until the first session ends or the push watchdog detects silence.
-`async_boil` requires a confirmed on-base position before waking or heating;
-an unseeded connection that reports only standby rejects the call. If the
-kettle is seated but reports only standby, reseat it and wait for status to
-confirm the position before requesting boil again.
+`async_boil` requires a confirmed on-base position before waking or heating.
+On a fresh standalone or reconnected persistent session, standby alone
+cannot establish that position. Without a confirmed position, the call
+raises `AppKettleCommandRejectedError` before sending wake (API 41) or boil
+(API 39). If the kettle is seated but reports only standby, reseat it and
+wait for status to confirm the position before requesting boil again.
 
 If a push completes a recovery probe or an explicit status read, or an
 explicit read times out, the next operation that requests API 36

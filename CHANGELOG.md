@@ -19,7 +19,8 @@ The format follows
 - Probe once with read-only API 36 after a persistent session stops receiving
   status; keep the session for one push grace period after a successful probe.
 - Forget the base position on push silence. Boil now requires confirmed
-  on-base status; standby alone is insufficient on an unseeded connection.
+  on-base status. Standby alone on an unseeded standalone or reconnected
+  persistent session is rejected before wake (API 41).
 - Discard possible late status replies after a read times out or a push
   completes a status read or recovery probe. Reconnect before the next
   status-dependent operation, including queued reads. Successful replacement

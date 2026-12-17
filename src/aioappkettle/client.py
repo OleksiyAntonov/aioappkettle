@@ -982,7 +982,8 @@ class AppKettleClient:
         The ranges are checked before any connection is opened (SR-008). One
         session reads the status and requires a confirmed on-base position,
         including after a wake (API 41) if needed, before sending API 39.
-        Standby alone does not establish position on an unseeded connection.
+        Standby alone on an unseeded standalone or reconnected persistent
+        session raises AppKettleCommandRejectedError before wake (API 41).
         Conflicting status on the same connection prevents wake or heating.
         If the old session may still receive a late status reply, this call
         opens a new connection before reading status. Nothing is retried (SR-004).
