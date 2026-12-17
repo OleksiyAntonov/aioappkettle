@@ -290,15 +290,23 @@ runs its requests under the client lock and closes the socket.
 on_disconnect)` opens one session; repeated connects reuse it. `_PushSession`
 owns the only reader: it passes every valid API 36 block to `on_status` and
 separately resolves the current request's future when the API matches.
-Kettle-side push serials are independent of request serials, so replies are
-matched by API, not serial. A status push can satisfy a status read but never
-a command acknowledgement. On EOF, socket or protocol failure, request
-cancellation, or 45 seconds without valid status, the session is
-invalidated and `on_disconnect` is called once. Only valid status resets the
-watchdog. A request timeout fails only that request while status still
-arrives: the session remembers the unanswered API code and discards its late
-reply. Because reply serials do not identify the request, the same command is
-never sent again on that session; sending it again opens a new session.
+Kettle-side push serials are independent of request serials, so command
+replies are matched by API, not serial. A status push can satisfy a status
+read but never a command acknowledgement. After 45 seconds without a valid
+status, the reader sends one bounded, read-only API 36 probe on the same
+connection. A matching status response resets the watchdog for one 45-second
+push grace period; if no pushed status arrives during that grace period, the
+session is invalidated without another probe. A push received while waiting
+for the probe response resumes the ordinary watchdog. A probe that receives
+no status within the request timeout invalidates the session immediately.
+State code 2 still uses the session's last confirmed base position; a probe
+does not independently establish that the kettle stayed on its base. On EOF,
+socket or protocol failure, or request cancellation, the session is also
+invalidated and `on_disconnect` is called once. A request timeout fails only
+that request while status still arrives: the session remembers the unanswered
+API code and discards its late reply. Because reply serials do not identify
+the request, the same command is never sent again on that session; sending it
+again opens a new session.
 An external session failure cancels the reader before `on_disconnect`, so
 buffered pushes cannot restore state or arrive after the disconnect callback.
 When a request waiter expires while the reader is yielding to transport
@@ -352,8 +360,9 @@ exposes the IP address of the current persistent session.
   requests with an `asyncio.Lock` and uses at most one connection (SR-005).
   `async_check_connection` returns the connection time of a healthy
   persistent session instead of opening a second socket (FR-LIB-007).
-- Handshakes and whole request sequences are bounded by `asyncio.timeout`
-  (default 10 s); the reader uses a separate 45 s valid-status deadline
+- Handshakes, whole request sequences and a silent-session status probe are
+  bounded by `asyncio.timeout` (default 10 s); the reader uses a separate
+  45 s valid-status deadline and one post-probe push grace period
   (NFR-PERF-002). It buffers at most 64 KiB of incomplete framing.
 - A process-wide lock allows one discovery probe at a time.
 
@@ -417,10 +426,11 @@ Queue insertion never awaits. A full queue replaces its oldest record and
 the incoming record with an explicit loss marker and logs an error; the
 consumer must treat that capture as incomplete. The integration owns file
 rotation, opt-in persistence and capture IDs across restarts. The existing
-single-reader dispatch, 45-second status watchdog and command behavior are
-unchanged. Synthetic tests verify traffic preservation, privacy, repeated
-statuses, timeout/closure observations and overflow; owner-run journal
-verification is pending.
+single-reader dispatch, 45-second status watchdog and command behavior remain;
+a single read-only status probe runs only after a watchdog
+timeout. Synthetic tests verify traffic preservation, privacy, repeated
+statuses, probe outcomes, timeout/closure observations and overflow; owner-run
+journal verification is pending.
 
 - **Runtime:** Python 3.14 standard library only.
 - **Development tools:** ruff (MIT), mypy (MIT), pytest (MIT),

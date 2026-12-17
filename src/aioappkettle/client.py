@@ -91,7 +91,7 @@ def _log_sent(api: Api, serial: int, content: bytes) -> None:
 
 
 def _log_received(reply: AcrossReply) -> None:
-    # Pushed status (API 36) arrives every few seconds; log only other replies.
+    # Status messages are already represented by the passive status callback.
     if reply.api in (Api.GET_DEVICE_INFO, Api.SET_NAME):
         _LOGGER.debug("Received API %s, serial %d, content redacted", reply.api, reply.serial)
     elif reply.api != Api.GET_STATUS:
@@ -247,16 +247,8 @@ class _Session:
         """Send one request and return its reply; a command NACK raises."""
         return (await self._async_exchange(api, content))[0]
 
-    async def async_request_status(self) -> KettleStatus:
-        """Request API 36 and return the status decoded from its reply."""
-        status = (await self._async_exchange(Api.GET_STATUS))[1]
-        if status is None:  # pragma: no cover - verified sessions always decode
-            raise AppKettleProtocolError("Kettle status reply could not be attributed")
-        return status
-
-    async def _async_exchange(
-        self, api: Api, content: bytes = b""
-    ) -> tuple[AcrossReply, KettleStatus | None]:
+    async def _async_send(self, api: Api, content: bytes = b"") -> int:
+        """Send an Across request and return its serial."""
         serial = self._client.next_serial()
         payload = {
             "app_cmd": APP_CMD_ACROSS,
@@ -268,6 +260,19 @@ class _Session:
         self._writer.write(encode_frame(payload))
         await self._writer.drain()
         self._record_protocol("request_sent", api=api.value, serial=serial)
+        return serial
+
+    async def async_request_status(self) -> KettleStatus:
+        """Request API 36 and return the status decoded from its reply."""
+        status = (await self._async_exchange(Api.GET_STATUS))[1]
+        if status is None:  # pragma: no cover - verified sessions always decode
+            raise AppKettleProtocolError("Kettle status reply could not be attributed")
+        return status
+
+    async def _async_exchange(
+        self, api: Api, content: bytes = b""
+    ) -> tuple[AcrossReply, KettleStatus | None]:
+        serial = await self._async_send(api, content)
         while True:
             reply, status = await self._async_next_reply()
             _log_received(reply)
@@ -309,6 +314,7 @@ class _PushSession(_Session):
         ) = None
         self._task: asyncio.Task[None] | None = None
         self._failure: AppKettleError | None = None
+        self._status_probe_succeeded = False
         # Commands sent on this session whose reply did not arrive in time. A
         # late reply for one of them is discarded; the same command is never
         # sent again on this session, because the kettle's reply serials do
@@ -327,11 +333,23 @@ class _PushSession(_Session):
         deadline = loop.time() + self._client.push_timeout
         try:
             while True:
-                async with asyncio.timeout_at(deadline):
-                    reply, status = await self._async_next_reply()
+                try:
+                    async with asyncio.timeout_at(deadline):
+                        reply, status = await self._async_next_reply()
+                except TimeoutError:
+                    self._record_protocol("status_timeout", timeout_s=self._client.push_timeout)
+                    if self._status_probe_succeeded:
+                        self._record_protocol("status_probe_grace_expired")
+                        raise AppKettleTimeoutError(
+                            "No pushed status after the read-only status probe"
+                        ) from None
+                    await self._async_probe_after_silence()
+                    deadline = loop.time() + self._client.push_timeout
+                    continue
                 _log_received(reply)
                 if status is not None:
                     deadline = loop.time() + self._client.push_timeout
+                    self._status_probe_succeeded = False
                     self.on_status(status)
                 if reply.api in self.unanswered:
                     self.unanswered.discard(reply.api)
@@ -356,6 +374,40 @@ class _PushSession(_Session):
             self.fail(err)
         finally:
             self._writer.close()
+
+    def _has_pending_request(self) -> bool:
+        return self._waiter is not None or bool(self.unanswered)
+
+    async def _async_probe_after_silence(self) -> None:
+        if self._has_pending_request() or self._client._lock.locked():  # noqa: SLF001
+            raise AppKettleTimeoutError("No status while a request is pending")
+        try:
+            async with self._client._lock:  # noqa: SLF001
+                if self._has_pending_request():
+                    raise AppKettleTimeoutError("No status while a request is pending")
+                self._status_probe_succeeded = await self._async_probe_status()
+        except TimeoutError as err:
+            self._record_protocol("status_probe_timeout", timeout_s=self._client.timeout)
+            raise AppKettleTimeoutError(
+                "No status response after the read-only status probe"
+            ) from err
+
+    async def _async_probe_status(self) -> bool:
+        """Request one status after silence; return whether its reply arrived."""
+        serial = await self._async_send(Api.GET_STATUS)
+        self._record_protocol("status_probe_sent", api=Api.GET_STATUS.value, serial=serial)
+        async with asyncio.timeout(self._client.timeout):
+            while True:
+                reply, status = await self._async_next_reply()
+                _log_received(reply)
+                if status is None:
+                    continue
+                self.on_status(status)
+                if reply.api == Api.GET_STATUS.value and reply.serial == serial:
+                    self._record_protocol("status_probe_completed", result="reply")
+                    return True
+                self._record_protocol("status_probe_completed", result="push_resumed")
+                return False
 
     async def _deliver_waiter_reply(
         self,

@@ -57,10 +57,19 @@ Across request. This identifier is a device identifier, not evidence that it
 is a GSM IMEI and not an authentication credential.
 
 For persistent connections the library uses one reader, serializes requests,
-and consumes pushed status updates. By default it closes a session after
-45 seconds without a valid status. It does not automatically replay a command.
-The default timeout for an exchange is 10 seconds; timeouts are configurable.
-These are **profile** choices, not established device limits.
+and consumes pushed status updates. After 45 seconds without a valid status,
+it makes one bounded, read-only API 36 request. A valid status response keeps
+the session for one additional 45-second push grace period; without a new push
+it closes the session and does not probe again. A failed probe closes the
+session immediately. It never automatically replays a command. The default
+timeout for an exchange is 10 seconds; timeouts are configurable. These are
+**profile** choices, not established device limits.
+
+The probe does not establish that the kettle stayed on its base during the
+silent interval. In particular, state code 2 (standby) still uses the
+existing session's last confirmed base position; temperature and water-level
+readings follow the normal status rules. A fresh seated/off-base status is
+needed to update that position.
 
 ## 3. Outer frame
 

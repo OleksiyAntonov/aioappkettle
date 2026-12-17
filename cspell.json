@@ -23,6 +23,7 @@
     "autodoc",
     "automodule",
     "autouse",
+    "bexample",
     "bysource",
     "caplog",
     "capsys",
@@ -45,6 +46,7 @@
     "iFavine",
     "imei",
     "isort",
+    "jingxuncloud",
     "mypy",
     "noqa",
     "noreply",
@@ -60,6 +62,7 @@
     "pytest",
     "pytestmark",
     "pythonpath",
+    "readback",
     "redef",
     "refuri",
     "reqlinks",
@@ -76,6 +79,7 @@
     "usefixtures",
     "venv",
     "Verif",
-    "viewcode"
+    "viewcode",
+    "xffb"
   ]
 }

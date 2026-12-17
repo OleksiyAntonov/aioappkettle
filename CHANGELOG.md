@@ -16,6 +16,8 @@ The format follows
 ### Changed
 
 - Target Dependabot version-update pull requests at `dev`.
+- Probe once with read-only API 36 after a persistent session stops receiving
+  status; keep the session for one push grace period after a successful probe.
 
 ## [0.3.0] - 2026-12-16
 

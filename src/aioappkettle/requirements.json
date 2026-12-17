@@ -88,7 +88,7 @@
     {
       "id": "FR-LIB-009",
       "document": "functional.md",
-      "requirement": "The library shall offer explicit connect/disconnect and a connectivity property, dispatch valid pushed API 36 status from a single reader, and deliver command replies by API independently of status callbacks. EOF, socket errors, malformed status, request cancellation or the configured valid-status timeout (45 s by default) shall invalidate the session, stop its reader before notifying its owner once, and prevent later status callbacks. A request timeout shall fail only that request while the session still receives valid status; a late reply to the unanswered command shall be discarded, and the same command shall be sent again only on a new session. Reconnection shall not replay commands or reuse ambiguous late acknowledgements. Context exit/disconnect shall release the reader and socket.",
+      "requirement": "The library shall offer explicit connect/disconnect and a connectivity property, dispatch valid pushed API 36 status from a single reader, and deliver command replies by API independently of status callbacks. After the configured valid-status timeout (45 s by default), the reader shall make one bounded, read-only API 36 status probe on the same connection. A valid matching reply shall update status and grant one additional 45 s push grace period; if no pushed status arrives in that period, invalidate the session without another probe. If the probe receives no valid status within the request timeout, invalidate the session immediately. A push received while awaiting the probe shall resume the ordinary watchdog. EOF, socket errors, malformed status and request cancellation shall also invalidate the session, stop its reader before notifying its owner once, and prevent later status callbacks. A request timeout shall fail only that request while the session still receives valid status; a late reply to the unanswered command shall be discarded, and the same command shall be sent again only on a new session. Reconnection shall not replay commands or reuse ambiguous late acknowledgements. Context exit/disconnect shall release the reader and socket.",
       "status": "Verified",
       "sources": [
         "STK-001",
@@ -184,7 +184,7 @@
     {
       "id": "FR-LIB-018",
       "document": "functional.md",
-      "requirement": "The client shall provide an optional non-blocking `ProtocolEvent` queue, detached by default, with UTC and monotonic timestamps, persistent-session numbers, connection attempts/results, KeepConnect sends/echoes, received API/serial/size/acknowledgement metadata, every valid pushed status including unchanged repeats, request sends/rejections/timeouts, peer closure, status-silence timeout and session failure/closure. Events shall contain neither host/IMEI/SSID nor raw frames or response content. A full queue shall emit an explicit loss marker and log an error, without blocking the reader. Attaching/detaching the queue shall not add traffic, change timeouts, start heartbeat, retry commands or perform file I/O.",
+      "requirement": "The client shall provide an optional non-blocking `ProtocolEvent` queue, detached by default, with UTC and monotonic timestamps, persistent-session numbers, connection attempts/results, KeepConnect sends/echoes, received API/serial/size/acknowledgement metadata, every valid pushed or explicitly requested status including unchanged repeats, status-probe sends/results/timeouts, request sends/rejections/timeouts, peer closure, status-silence timeout and session failure/closure. Events shall contain neither host/IMEI/SSID nor raw frames or response content. A full queue shall emit an explicit loss marker and log an error, without blocking the reader. Attaching/detaching the queue shall not add traffic, change timeouts, start heartbeat, retry commands or perform file I/O.",
       "status": "Verified",
       "sources": [
         "STK-005"
@@ -216,7 +216,7 @@
     {
       "id": "NFR-PERF-002",
       "document": "non-functional.md",
-      "requirement": "Connection handshakes and request sequences shall default to a 10 s timeout; a persistent reader shall default to 45 s without valid status before expiring. Both timeouts shall be configurable.",
+      "requirement": "Connection handshakes, request sequences and a single read-only status probe shall default to a 10 s timeout; a persistent reader shall default to a 45 s valid-status deadline and, after a successful probe, one additional 45 s push grace period. Both timeouts shall be configurable.",
       "status": "Verified",
       "sources": [
         "STK-001",
