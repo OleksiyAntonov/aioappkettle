@@ -59,8 +59,11 @@ explicit read times out, the next operation that requests API 36
 (`async_get_status`, `async_boil`, or `async_keep_warm_start`) opens a new
 connection before reading status.
 This keeps a late reply from satisfying the new request. A successful replacement
-is silent; a failed replacement notifies `on_disconnect`. Stop does not read
-status first and can still use the existing connection. No command is replayed.
+is silent; a failed or cancelled replacement notifies `on_disconnect`.
+If a discarded reply conflicts with the status used to authorize heating,
+the operation rejects any remaining wake or heating command. Stop does
+not read status first and can still use the existing connection. No
+command is replayed.
 
 Discovery replies are broadcast by the kettle, so they arrive only within its
 broadcast domain (see [Network requirements](#network-requirements)).

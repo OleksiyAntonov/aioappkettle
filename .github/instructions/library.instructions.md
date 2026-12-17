@@ -19,8 +19,13 @@ SPDX-License-Identifier: Apache-2.0
   and normally restores the probe budget, including when drained behind a
   command reply. If a status read times out or a push completes a read or
   probe, discard possible late status replies and reconnect before the
-  next explicit API 36 exchange. Notify the owner only if replacement fails. The
-  reader does not acquire the client lock; only pending TCP replies prevent
+  next explicit API 36 exchange, including queued requests. Quarantine
+  starts before decoding if the API 36 waiter has been cancelled.
+  Unattributed status cannot satisfy an exchange. Quarantined replies
+  never update status but veto pending wake or heating writes if they
+  conflict with the heating preconditions. Stop remains available.
+  Notify the owner once if replacement fails or is cancelled. The reader
+  does not acquire the client lock; only pending TCP replies prevent
   probing, and new TCP exchanges wait for a running probe. Release
   the reader/socket on disconnect. Standalone calls still release their
   connection after each exchange. Reconnection must never replay commands

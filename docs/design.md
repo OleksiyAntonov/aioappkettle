@@ -316,7 +316,15 @@ and boiling requires a confirmed on-base state before and after any wake.
 If a push completes the probe or an explicit API 36 read, or if an explicit
 read times out, only pushes may update the old connection's status. The
 next explicit API 36 exchange reconnects first. A successful replacement
-is silent; failure notifies `on_disconnect` with the connection error.
+is silent; failure or cancellation notifies `on_disconnect`. Queued
+requests check the current session after acquiring the lock, even if they
+were queued while a replacement was opening.
+After the handshake, unattributed API 36 frames cannot satisfy a read.
+Quarantine starts as soon as the reader sees a cancelled status waiter,
+even before the caller finishes unwinding. A quarantined reply can never
+update status. If it disagrees with the accepted base position, state or
+keep-warm temperature eligibility, or cannot be decoded, it vetoes pending
+wake or heating writes on that connection. Stop is not vetoed.
 Another watchdog deadline closes the old connection
 rather than adding a second ambiguous API 36 request. Other commands,
 including Stop, may still use the connection while pushes continue. On EOF,

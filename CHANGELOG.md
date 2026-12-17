@@ -22,8 +22,11 @@ The format follows
   on-base status; standby alone is insufficient on an unseeded connection.
 - Discard possible late status replies after a read times out or a push
   completes a status read or recovery probe. Reconnect before the next
-  status-dependent operation. Successful replacement is silent; failure
-  notifies the disconnect callback.
+  status-dependent operation, including queued reads. Successful replacement
+  is silent; failure or cancellation notifies the disconnect callback.
+- Ignore unattributed status frames during reads. Reject pending wake or
+  heating commands when a quarantined reply conflicts with their status
+  preconditions. Stop remains available.
 
 ## [0.3.0] - 2026-12-16
 
