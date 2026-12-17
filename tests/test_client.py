@@ -763,7 +763,8 @@ async def test_device_info_decoded(serve: Any) -> None:
 
 async def test_boil_from_standby_wakes_first(serve: Any) -> None:
     kettle = FakeKettle({"36": STANDBY_STATUS, "41": ACK, "39": ACK})
-    await (await _client(serve, kettle)).async_boil(80, keep_warm_min=5)
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(kettle.handler), on_base=True)
+    await client.async_boil(80, keep_warm_min=5)
     assert kettle.requests == [("36", b""), ("41", b""), ("39", bytes([0, 80, 5, 0, 0]))]
 
 
@@ -792,7 +793,7 @@ async def test_boil_after_off_base_standby_is_refused(serve: Any) -> None:
 
 
 async def test_nack_stops_the_sequence(serve: Any) -> None:
-    kettle = FakeKettle({"36": STANDBY_STATUS, "41": ACK, "39": b"\x00\x01"})
+    kettle = FakeKettle({"36": READY_60_STATUS, "41": ACK, "39": b"\x00\x01"})
     with pytest.raises(AppKettleCommandRejectedError, match="START_BOIL") as err:
         await (await _client(serve, kettle)).async_boil(100)
     assert err.value.api == "START_BOIL"
@@ -1338,7 +1339,7 @@ async def test_probe_status_without_resumed_push_expires_without_another_probe(
 
 @pytest.mark.parametrize("buffered_after_ack", [False, True])
 async def test_status_push_rearms_probe(serve: Any, *, buffered_after_ack: bool) -> None:
-    """FR-LIB-009, SR-012: a confirmed push rearms recovery in either reader path."""
+    """FR-LIB-009: a push rearms the timer but an outstanding reply blocks probing."""
     requests: list[str] = []
     status_received = asyncio.Event()
     disconnected = asyncio.Event()
@@ -1383,8 +1384,80 @@ async def test_status_push_rearms_probe(serve: Any, *, buffered_after_ack: bool)
             assert updates == [59, 60]
         await asyncio.wait_for(disconnected.wait(), 1)
 
-    assert requests == (["36", "3A", "36"] if buffered_after_ack else ["36", "36"])
-    assert updates == ([59, 60, 59] if buffered_after_ack else [60, 59])
+    assert requests == (["36", "3A", "36"] if buffered_after_ack else ["36"])
+    assert updates == ([59, 60, 59] if buffered_after_ack else [60])
+
+
+async def test_standby_after_push_silence_forgets_base_position(serve: Any) -> None:
+    """FR-LIB-004, FR-LIB-005: standby after silence cannot inherit a seated position."""
+    kettle = FakeKettle({"36": READY_60_STATUS})
+    client = await _client(serve, kettle)
+    client.push_timeout = 0.06
+    recovered = asyncio.Event()
+    updates = []
+
+    def on_status(status: Any) -> None:
+        updates.append(status)
+        if status.state is KettleState.STANDBY:
+            recovered.set()
+
+    async with client:
+        await client.async_connect(on_status, lambda _: None)
+        assert (await client.async_get_status()).on_base is True
+        kettle.replies["36"] = STANDBY_STATUS
+        await asyncio.wait_for(recovered.wait(), 1)
+        assert updates[-1].on_base is None
+        assert updates[-1].temperature_c is None
+        assert updates[-1].water_level_raw is None
+        with pytest.raises(AppKettleCommandRejectedError, match="confirmed"):
+            await client.async_boil(80)
+    assert kettle.requests == [("36", b"")] * 3
+
+
+async def test_late_probe_reply_is_discarded_before_next_status_exchange(serve: Any) -> None:
+    """FR-LIB-005, FR-LIB-009: a late ready reply cannot undo an off-base push."""
+    connections = 0
+    requests: list[tuple[int, str]] = []
+    off_base = asyncio.Event()
+    updates = []
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal connections
+        connections += 1
+        connection = connections
+        try:
+            await reader.readuntil(b"&&")
+            writer.write(across_frame("A4", b"\x00"))
+            while True:
+                request = parse_across(decode_frame(await reader.readuntil(b"&&"))["data2"])
+                requests.append((connection, request.api))
+                if request.api == "36" and connection == 1:
+                    push = encode_frame(
+                        {"wifi_cmd": "62", "data3": build_across("36", 99, OFF_BASE_STATUS)}
+                    )
+                    writer.write(push + across_frame("36", READY_60_STATUS, serial=request.serial))
+                elif request.api == "36":
+                    writer.write(across_frame("36", OFF_BASE_STATUS))
+                else:
+                    writer.write(across_frame(request.api, ACK))
+                await writer.drain()
+        except asyncio.IncompleteReadError:
+            writer.close()
+
+    def on_status(status: Any) -> None:
+        updates.append(status.on_base)
+        if status.on_base is False:
+            off_base.set()
+
+    client = AppKettleClient("127.0.0.1", "123", port=await serve(handler), push_timeout=0.1)
+    async with client:
+        await client.async_connect(on_status, lambda _: None)
+        await asyncio.wait_for(off_base.wait(), 1)
+        await client.async_stop()
+        assert updates == [False]
+        with pytest.raises(AppKettleCommandRejectedError, match="base"):
+            await client.async_boil(80)
+    assert requests == [(1, "36"), (1, "3A"), (2, "36")]
 
 
 async def test_persistent_command_timeout_keeps_session(serve: Any) -> None:

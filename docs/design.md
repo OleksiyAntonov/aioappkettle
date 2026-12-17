@@ -308,8 +308,14 @@ probe on that deadline. New exchanges wait for the bounded probe to finish
 before sending, so their replies are not consumed by the probe. If the
 probe closes the session, a command queued while connected may open a new
 session before its first send.
-State code 2 still uses the session's last confirmed base position; a probe
-does not independently establish that the kettle stayed on its base. On EOF,
+On the push deadline the reader clears the remembered base position and
+latest status before probing. Standby (code 2) cannot restore that position,
+and boiling requires a confirmed on-base state before and after any wake.
+If a push completes the probe, only pushes may update the old connection's
+status. An explicit exchange that needs API 36 reconnects first; another
+watchdog deadline closes the old connection rather than adding a second
+ambiguous API 36 request. Other commands, including Stop, may still use the
+connection while pushes continue. On EOF,
 socket or protocol failure, or request cancellation, the session is also
 invalidated and `on_disconnect` is called once. A request timeout fails only
 that request while status still arrives: the session remembers the unanswered

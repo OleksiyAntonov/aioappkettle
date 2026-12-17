@@ -123,6 +123,8 @@ class _Session:
         # Newest status received on this session, decoded once per frame in
         # receive order (FR-LIB-004).
         self.latest_status: KettleStatus | None = None
+        # A probe can finish on a push without consuming its solicited reply.
+        self._probe_reply_pending = False
 
     def _check_identity(self, imei: object) -> None:
         """Remember the IMEI the kettle reports and reject another kettle (FR-LIB-011)."""
@@ -167,6 +169,10 @@ class _Session:
             acknowledgement=reply.content[0] if reply.content else None,
         )
         status = None
+        push_envelope = payload.get("wifi_cmd") == "62" and "app_cmd" not in payload
+        if reply.api == Api.GET_STATUS and self._probe_reply_pending and not push_envelope:
+            _LOGGER.debug("Discarding possible late status probe reply")
+            return None
         identity_validated = imei == self._client.imei or (
             self._allow_identityless_status_push
             and self.reported_imei == self._client.imei
@@ -186,7 +192,6 @@ class _Session:
                 water_level_raw=status.water_level_raw,
                 keep_warm_remaining_min=status.keep_warm_remaining_min,
             )
-        push_envelope = payload.get("wifi_cmd") == "62" and "app_cmd" not in payload
         return reply, status, status is not None and push_envelope
 
     async def _async_next_reply(self) -> tuple[AcrossReply, KettleStatus | None, bool]:
@@ -386,8 +391,15 @@ class _PushSession(_Session):
         """Wait for the reader's bounded probe before choosing a command session."""
         await self._probe_finished.wait()
 
+    def requires_reconnect(self, apis: set[str]) -> bool:
+        return bool(apis & self.unanswered) or (
+            self._probe_reply_pending and Api.GET_STATUS.value in apis
+        )
+
     async def _async_probe_after_silence(self) -> None:
-        if self._waiter is not None or self.unanswered:
+        self._client._forget_position()  # noqa: SLF001
+        self.latest_status = None
+        if self._waiter is not None or self.unanswered or self._probe_reply_pending:
             raise AppKettleTimeoutError("No status while a request is pending")
         # The reader must not wait on the client lock: an operation may hold
         # it while doing UDP I/O or waiting for the reader to dispatch a reply.
@@ -410,10 +422,13 @@ class _PushSession(_Session):
             _log_received(reply)
             if status is None:
                 continue
-            self._publish_status(status, is_push=is_push)
-            if not is_push:
+            if is_push:
+                # Serials cannot prove that a later status is the probe reply.
+                self._probe_reply_pending = True
+            else:
                 self._status_probe_succeeded = True
                 self._set_push_deadline()
+            self._publish_status(status, is_push=is_push)
             self._record_protocol(
                 "status_probe_completed", result="push_resumed" if is_push else "reply"
             )
@@ -498,7 +513,7 @@ class _PushSession(_Session):
         await self._probe_finished.wait()
         if not self.connected:
             raise self._failure or AppKettleConnectionError("Kettle is disconnected")
-        if api.value in self.unanswered:
+        if self.requires_reconnect({api.value}):
             # Callers reconnect before resending such a command; never let a
             # late reply confirm it.
             error = AppKettleConnectionError(f"Earlier {api.name} request is unanswered")
@@ -745,7 +760,7 @@ class AppKettleClient:
                     # new session is not a retry (SR-003, SR-004).
                     _LOGGER.debug("Kettle session closed while a command was queued; reconnecting")
                     await self._async_open_push(push.on_status, push.on_disconnect)
-                elif codes & push.unanswered:
+                elif push.requires_reconnect(codes):
                     # A late reply to the earlier, unanswered request must not
                     # confirm this one; use a new session.
                     _LOGGER.debug("Earlier request is unanswered; reconnecting before resending")
@@ -884,7 +899,7 @@ class AppKettleClient:
 
     async def async_get_status(self) -> KettleStatus:
         """Read the current kettle status (API 36)."""
-        async with self._async_session() as session:
+        async with self._async_session((Api.GET_STATUS,)) as session:
             return await session.async_request_status()
 
     async def async_get_device_info_raw(self) -> bytes:
@@ -919,17 +934,17 @@ class AppKettleClient:
         keep_warm = _validate_range(
             "keep_warm_min", keep_warm_min, MIN_KEEP_WARM_MIN, MAX_KEEP_WARM_MIN
         )
-        async with self._async_session((Api.KETTLE_ON, Api.START_BOIL)) as session:
+        async with self._async_session((Api.GET_STATUS, Api.KETTLE_ON, Api.START_BOIL)) as session:
             replied = await session.async_request_status()
             # A status pushed after the reply is newer than the reply itself.
             status = await session.newest_status() or replied
-            if status.on_base is False:
-                raise AppKettleCommandRejectedError("Kettle is not on its base")
+            if status.on_base is not True:
+                raise AppKettleCommandRejectedError("Kettle is not confirmed on its base")
             if status.state not in _ACTIVE_STATES:
                 await session.async_request(Api.KETTLE_ON)
                 # The kettle may have been lifted while the wake was answered.
-                if (await session.newest_status() or status).on_base is False:
-                    raise AppKettleCommandRejectedError("Kettle is not on its base")
+                if (await session.newest_status() or status).on_base is not True:
+                    raise AppKettleCommandRejectedError("Kettle is not confirmed on its base")
             await session.async_request(Api.START_BOIL, build_boil_content(target, keep_warm))
 
     async def async_stop(self) -> None:
@@ -939,7 +954,7 @@ class AppKettleClient:
     async def async_keep_warm_start(self, keep_warm_min: int) -> None:
         """Check status and start keep-warm (API 4A), without wake or fallback."""
         duration = _validate_range("keep_warm_min", keep_warm_min, 1, MAX_KEEP_WARM_MIN)
-        async with self._async_session((Api.START_KEEP_WARM,)) as session:
+        async with self._async_session((Api.GET_STATUS, Api.START_KEEP_WARM)) as session:
             replied = await session.async_request_status()
             status = await session.newest_status() or replied
             if status.state is KettleState.STANDBY:

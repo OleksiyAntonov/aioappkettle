@@ -71,11 +71,13 @@ UDP discovery, including the rename read-back, does not suppress recovery
 on an otherwise idle TCP session. A pending TCP reply prevents the probe;
 new TCP exchanges wait for a running probe to finish before sending.
 
-The probe does not establish that the kettle stayed on its base during the
-silent interval. In particular, state code 2 (standby) still uses the
-existing session's last confirmed base position; temperature and water-level
-readings follow the normal status rules. A fresh seated/off-base status is
-needed to update that position.
+Push silence invalidates the remembered base position before probing. Until
+a fresh status establishes that position, standby (code 2) reports unknown
+position, temperature and water level, and the library refuses to start
+boiling. If a push finishes the probe, the library discards possible late
+API 36 replies on that connection without applying their status. The next
+explicit API 36 exchange uses a new connection. Stop does not require that
+exchange and can still use the current session.
 
 ## 3. Outer frame
 

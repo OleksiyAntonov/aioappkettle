@@ -40,6 +40,26 @@ see [ownership](index.md#ownership).
 | FR-LIB-019 | Discovery shall decode UTF-8 and expose the literal `AP_ssid` as `KettleInfo.name`, without adding/removing `AK_`; absent, blank or non-string names shall be `None`, and existing names above the write limit shall remain readable. `async_set_name(name)` shall validate non-empty printable text without edge whitespace and 1–32 UTF-8 bytes before network I/O, without truncation. It shall send API 45 once with prefix `0100`, content `04`, the byte length and literal bytes, on the identity-checked serialized session. A matching API/serial `C8` and one exact identity-checked discovery read-back after a one-second settling interval shall be required; failures shall raise library exceptions, never retry or restore. Name contents shall be excluded from debug logs and protocol events. The limit is application policy, not the firmware maximum. | Implement the owner-observed name command with verified state and bounded input. | Medium | I, T | Verified | STK-001, STK-002, STK-004 |
 | FR-LIB-020 | Supported library client operations and the public Across request encoder shall produce packets only for APIs 33, 36, 39, 3A, 41, 42, 45 and 4A; every other numeric API, including unrecognized codes, shall raise `AppKettleNotSupportedError` before packet output. APIs 3B/3C are deprecated and shall not be sent by supported operations. API 31 heartbeat, APIs 43/44 schedules, APIs 48/49 firmware-update status, API 3D Wi-Fi scan, API 3E network join and smart-config UDP 15100 are outside scope and shall not be sent by supported operations. Schedule operations are excluded because synchronization of kettle time with the client cannot be confirmed. APIs 35/47 are prohibited (FR-LIB-014/015); APIs 46/3F/52/53/3E are also avoided (FR-LIB-016). Manual diagnostics that construct packets outside the public encoder are not library features. | Fail closed at the request-encoding boundary so deprecated, unsafe, unverified and out-of-scope operations cannot be introduced accidentally. | Critical | I, T | Verified | STK-004 |
 
+## Recovery safeguards
+
+- FR-LIB-004: The push deadline shall invalidate the last known base position
+  and status before the probe. A subsequent standby frame shall not restore
+  either the position or the temperature and water level until a frame
+  confirms the position.
+- FR-LIB-005: Boil shall require confirmed on-base status both before sending
+  a wake command and before sending the boil command; unknown position shall
+  be refused.
+- FR-LIB-009: When a push completes the probe, later non-push API 36 frames
+  shall not update status on that connection. Explicit API 36 exchanges shall
+  use a new connection, and the watchdog shall close the old connection on
+  its next deadline rather than send another probe. Stop shall remain
+  available on the current session.
+
+The recovery safeguards are covered by
+`test_standby_after_push_silence_forgets_base_position` and
+`test_late_probe_reply_is_discarded_before_next_status_exchange` in
+`tests/test_client.py`; owner-run verification of push recovery remains pending.
+
 ## Traceability
 
 | Requirement | Design element | Verification |
