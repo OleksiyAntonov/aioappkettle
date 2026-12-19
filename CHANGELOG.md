@@ -13,9 +13,59 @@ The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
+### Added
+
+- `KettleStatus.keep_warm_remaining_s` exposes the keep-warm time remaining
+  in the seconds reported by the kettle, so clients can show a `mm:ss`
+  countdown; `keep_warm_remaining_min` is unchanged.
+- The protocol journal marks each received frame with `push_envelope` and
+  records `status_probe_skipped` with the guard that blocked a silence probe
+  (`request_waiting`, `unanswered_apis`, `status_reply_pending`).
+
 ### Changed
 
 - Target Dependabot version-update pull requests at `dev`.
+- Probe once with read-only API 36 after a persistent session stops receiving
+  status; keep the session for one push grace period after a successful probe.
+- Keep the last confirmed base position for the client's lifetime across
+  standalone exchanges, session loss, push silence and reconnects, so standby
+  after a reconnect keeps showing temperature and water level. An IMEI probe
+  that reports another IMEI leaves the position unchanged.
+- Boil refuses only an explicit off-base position; an unknown position is
+  woken (API 41) and boiled. If the kettle rejects API 39, boil wakes it once
+  more and resends API 39 once; timeouts are never retried.
+- Discard possible late status replies after a read times out or a push
+  completes a status read or recovery probe. Reconnect before the next
+  status-dependent operation, including queued reads. Successful replacement
+  is silent; failure or cancellation notifies the disconnect callback.
+- Ignore unattributed status frames during reads. Reject pending wake or
+  heating commands when a quarantined reply conflicts with their status
+  preconditions. Stop remains available.
+- Send a queued Stop on a fresh connection if a replacement session dies
+  after its handshake but before Stop was sent.
+- Use one operation timeout for probe waiting, reconnection and requests
+  after acquiring the client lock.
+- Quarantine late status replies when a send is cancelled during drain.
+  Explicitly cancelling an operation waiting for a probe closes the session.
+- Report the timeout used by the running status probe, not the current
+  setting if it changed after the probe started.
+
+### Fixed
+
+- A status push that echoes the active API 36 request serial now completes that
+  read without leaving a stale late-reply guard. This allows the one bounded
+  silence probe after 45 seconds; ambiguous pushed replies remain quarantined.
+- Boil on a live persistent session uses the newest pushed status instead of
+  sending API 36. A status read answered only by a push no longer forces a
+  new connection before boil; a sleeping base could miss that connection's
+  deadline, so neither API 41 nor API 39 was sent.
+- Standalone keep-warm start on a live persistent session checks the newest
+  pushed status instead of sending API 36 before 4A. The status guards are
+  unchanged: standby, unknown or sub-60 °C temperatures are still refused
+  without sending 4A. This removes the session replacement observed before
+  4A when an earlier status read could still be answered late.
 
 ## [0.3.0] - 2026-12-16
 

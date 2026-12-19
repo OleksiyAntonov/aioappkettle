@@ -57,10 +57,40 @@ Across request. This identifier is a device identifier, not evidence that it
 is a GSM IMEI and not an authentication credential.
 
 For persistent connections the library uses one reader, serializes requests,
-and consumes pushed status updates. By default it closes a session after
-45 seconds without a valid status. It does not automatically replay a command.
-The default timeout for an exchange is 10 seconds; timeouts are configurable.
-These are **profile** choices, not established device limits.
+and consumes pushed status updates. After 45 seconds without a valid push,
+it makes one read-only API 36 request. The send and response wait share one
+timeout. A valid status not identified as a push keeps the session for one
+additional 45-second push grace period. Only the observed push envelope
+(`wifi_cmd` `62` without `app_cmd`) can reset the silence deadline; serials
+and explicit status replies cannot. Even after a push, a possible late
+API 36 reply prevents another probe on the same connection. A failed probe or
+expired grace period closes the session. The library never automatically
+replays a command. The default timeout for an exchange is 10 seconds;
+timeouts are configurable. These are
+**profile** choices, not established device limits.
+
+UDP discovery, including the rename read-back, does not suppress recovery
+on an otherwise idle TCP session. A pending TCP reply prevents the probe;
+new TCP exchanges wait for a running probe to finish before sending. That
+wait, any connection replacement and the exchange itself share a single
+timeout after the client lock is acquired.
+
+Push silence invalidates the remembered base position before probing. Until
+a fresh status establishes that position, standby (code 2) reports unknown
+position, temperature and water level, and the library refuses to start
+boiling. If a push finishes the probe or an explicit API 36 read, or an
+explicit read times out, the library discards possible late API 36 replies
+without applying their status, including when cancellation of the sender
+or reply future precedes caller cleanup. After identity verification, an
+unattributed API 36 frame does not complete a request. A quarantined reply
+that conflicts with heating preconditions prevents any remaining wake or
+heating writes
+on that connection. The next explicit API 36 exchange uses a new
+connection, including for requests queued during replacement. If the
+replacement completes its handshake but loses the session before a queued
+command is sent, that command may reconnect for its first send. Successful
+replacement is silent; failure or cancellation triggers a disconnect
+notification. Stop can still use a live session.
 
 ## 3. Outer frame
 
@@ -149,7 +179,7 @@ a rejection. The precise meanings of other reply bytes remain **unknown**.
 | `3A` | Stop | Empty | Observed during heating and active keep-warm |
 | `41` | Wake | Empty | Observed |
 | `42` | Standby | Empty | Observed |
-| `45` | Set literal kettle name | `04`, UTF-8 byte length, name bytes | Owner-run HA rename and exact discovery read-back, 2026-12-13 |
+| `45` | Set literal kettle name | `04`, UTF-8 byte length, name bytes | Owner-run HA rename and exact discovery read-back |
 | `4A` | Start keep-warm | One byte: duration in minutes | Acknowledged and observed locally |
 
 ### 5.2 Supported request scope
@@ -173,7 +203,7 @@ zero for `boilType`, `brew` and `delay`; schedule and delayed-boil fields
 cannot be set through the public API.
 
 For `33`, one manual request on the owner's firmware 0.4.9 returned `C8`
-followed by data. Another manual attempt timed out. On 2026-12-13 the
+followed by data. Another manual attempt timed out. Later, the
 library's decoded read at HA startup sent one request and received a reply
 with the same serial (`2`); HA diagnostics reported MCU `1.2` and nominal
 power `2400 W`, with the Wi-Fi name redacted. The Across length and checksum
@@ -290,9 +320,10 @@ standby readings stay unknown until a seated state (codes `1`, `3`, `4` or
 `5`) is reported. If standby is the first status, position and readings are
 unknown. Unknown state codes do not change the last confirmed position, but
 their measurements remain unknown. State `1` reflects an observation on the
-owner's kettle, not a confirmed manufacturer definition. The library rounds
-seconds remaining up to whole minutes, hides temperature and water level
-when off base, and hides water level in needs re-seat.
+owner's kettle, not a confirmed manufacturer definition. The library exposes
+the reported seconds and also rounds them up to whole minutes, hides
+temperature and water level when off base, and hides water level in needs
+re-seat.
 The kettle can report a nonzero duration in ready after a
 keep-warm cycle, so that value is not necessarily active remaining time.
 

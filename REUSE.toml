@@ -6,10 +6,16 @@ version = 1
 path = [
   "**/*.json",
   "src/aioappkettle/py.typed",
-  "docs/_static/appkettle-pypi-readme-banner-1200x600.png",
   "uv.lock",
   "NOTICE",
 ]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Oleksiy Antonov"
+SPDX-License-Identifier = "Apache-2.0"
+
+# The kettle illustration is based on the project author's own photograph.
+[[annotations]]
+path = "docs/_static/appkettle-pypi-readme-banner-1200x600.png"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Oleksiy Antonov"
 SPDX-License-Identifier = "Apache-2.0"
