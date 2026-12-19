@@ -46,7 +46,8 @@ with `main` before it can merge. The ruleset requires zero approving reviews
 and does not require Code Owner approval, so solo development is supported.
 Code scanning results and Code Quality are also enforced by the ruleset; the
 configured thresholds are high-or-higher security alerts and errors,
-respectively. Copilot code review is enabled on push.
+respectively. Copilot code review is not automatic; request it manually on a
+PR when needed.
 
 Merge the PR with **Create a merge commit**, keeping the `dev` tip as an
 ancestor of `main`. Although the ruleset permits other merge methods, this

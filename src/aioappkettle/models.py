@@ -56,6 +56,7 @@ class KettleStatus:
     keep_warm_remaining_min: int | None
     state_code: int | None = None
     on_base: bool | None = None
+    keep_warm_remaining_s: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

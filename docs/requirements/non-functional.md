@@ -22,7 +22,7 @@ NFR-MNT, NFR-LEG and NFR-DOC and are not repeated here.
 
 | ID | Requirement | Prio | Verif. | Status | Source |
 | --- | --- | --- | --- | --- | --- |
-| NFR-PERF-002 | Connection handshakes, request sequences and a single read-only status probe shall default to a 10 s timeout covering send and receive. Once a request sequence acquires the client lock, any wait for an in-progress probe, any connection preparation or replacement, and all requests in the sequence shall share that deadline. Expiry while waiting for the probe shall not cancel the independently bounded probe. A persistent reader shall default to a 45 s push deadline and, after a successful probe without a confirmed push, one additional 45 s push grace period. Both timeouts shall be configurable. | High | T | Implemented [live probe timing pending] | STK-001, STK-003 |
+| NFR-PERF-002 | Connection handshakes, request sequences and a single read-only status probe shall default to a 10 s timeout covering send and receive. Once a request sequence acquires the client lock, any wait for an in-progress probe, any connection preparation or replacement, and all requests in the sequence shall share that deadline. Expiry while waiting for the probe shall not cancel the independently bounded probe. A persistent reader shall default to a 45 s push deadline and, after a successful probe without a confirmed push, one additional 45 s push grace period. Both timeouts shall be configurable. | High | T | Verified | STK-001, STK-003 |
 
 ## Traceability
 

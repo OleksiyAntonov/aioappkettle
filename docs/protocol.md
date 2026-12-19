@@ -179,7 +179,7 @@ a rejection. The precise meanings of other reply bytes remain **unknown**.
 | `3A` | Stop | Empty | Observed during heating and active keep-warm |
 | `41` | Wake | Empty | Observed |
 | `42` | Standby | Empty | Observed |
-| `45` | Set literal kettle name | `04`, UTF-8 byte length, name bytes | Owner-run HA rename and exact discovery read-back, 2026-12-13 |
+| `45` | Set literal kettle name | `04`, UTF-8 byte length, name bytes | Owner-run HA rename and exact discovery read-back |
 | `4A` | Start keep-warm | One byte: duration in minutes | Acknowledged and observed locally |
 
 ### 5.2 Supported request scope
@@ -203,7 +203,7 @@ zero for `boilType`, `brew` and `delay`; schedule and delayed-boil fields
 cannot be set through the public API.
 
 For `33`, one manual request on the owner's firmware 0.4.9 returned `C8`
-followed by data. Another manual attempt timed out. On 2026-12-13 the
+followed by data. Another manual attempt timed out. Later, the
 library's decoded read at HA startup sent one request and received a reply
 with the same serial (`2`); HA diagnostics reported MCU `1.2` and nominal
 power `2400 W`, with the Wi-Fi name redacted. The Across length and checksum
@@ -320,9 +320,10 @@ standby readings stay unknown until a seated state (codes `1`, `3`, `4` or
 `5`) is reported. If standby is the first status, position and readings are
 unknown. Unknown state codes do not change the last confirmed position, but
 their measurements remain unknown. State `1` reflects an observation on the
-owner's kettle, not a confirmed manufacturer definition. The library rounds
-seconds remaining up to whole minutes, hides temperature and water level
-when off base, and hides water level in needs re-seat.
+owner's kettle, not a confirmed manufacturer definition. The library exposes
+the reported seconds and also rounds them up to whole minutes, hides
+temperature and water level when off base, and hides water level in needs
+re-seat.
 The kettle can report a nonzero duration in ready after a
 keep-warm cycle, so that value is not necessarily active remaining time.
 

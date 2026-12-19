@@ -145,14 +145,17 @@ settings in sync with the workflows:
 2. **Environment rule.** On GitHub: *Settings → Environments →* `testpypi`
    (and `pypi`) *→ Deployment branches and tags → Selected branches and
    tags → Add deployment branch or tag rule*, ref type **Tag**, pattern
-   `v*`. Runs from a branch then cannot use the environment. Optionally add
-   *Required reviewers* to `pypi` to approve every PyPI upload.
-3. **Tag protection.** *Settings → Rules → Rulesets → New tag ruleset*:
+   `v*`. Runs from a branch then cannot use the environment.
+3. **Release approval.** `pypi` has the maintainer as *Required reviewer*
+   and **Allow administrators to bypass configured protection rules** off.
+   Every Release run waits for *Review deployments → Approve and deploy*
+   before the PyPI upload; the GitHub release and Pages follow only after it.
+4. **Tag protection.** *Settings → Rules → Rulesets → New tag ruleset*:
    enforcement **Active**, target pattern `v*`, rules **Restrict updates**
    and **Restrict deletions** (keep **Restrict creations** off so you can
    still create tags, or add yourself to the bypass list). Published tags
    then cannot be moved or deleted.
-4. **GitHub Pages.** Before running the first tag-based release, set
+5. **GitHub Pages.** Before running the first tag-based release, set
    *Settings → Pages → Build and deployment → Source* to **GitHub Actions**.
    In *Settings → Environments → github-pages*, choose **Selected branches and
    tags**, add a **Tag** rule `v*`, and remove the `main` branch rule. An

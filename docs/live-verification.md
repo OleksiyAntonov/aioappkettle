@@ -11,30 +11,29 @@ SPDX-License-Identifier: Apache-2.0
 | Author | Oleksiy Antonov |
 | Related | [Design](design.md), [Requirements overview](requirements/index.md) |
 
-The owner ran these checks on one kettle (firmware 0.4.9) on 2026-12-11,
-through the system repository's capture scripts and a development build of
-the consuming application. The criterion for `Verified` is defined in the
-[requirements overview](requirements/index.md#requirement-attributes).
-Boil from standby (wake 41) was confirmed on 2026-12-12 with the same
-development build. In that test, keep-warm stop (3C) during heating went
-unanswered, its timeout invalidated the session, and a stop queued behind it
-was never sent. The library now keeps a session that still receives status
-after a request timeout and sends the queued command on it (FR-LIB-009).
-The retest at 16:48 on 2026-12-12 with the rebuilt development build
-confirmed this: 3C (serial 5) went unanswered for 10 s, the queued stop
-(3A, serial 6) was sent on the same session at the moment of the timeout,
-without a reconnect, and was acknowledged 0.7 s later; heating stopped.
-No late 3C reply arrived. At 16:56, keep-warm start (3B) sent while heating
-was likewise unanswered, and a following stop was acknowledged.
+The owner ran these checks on one kettle (firmware 0.4.9) through the system
+repository's capture scripts and a development build of the consuming
+application. The criterion for `Verified` is defined in the [requirements
+overview](requirements/index.md#requirement-attributes). Boil from standby (wake
+41) was later confirmed with the same development build. In that test, keep-warm
+stop (3C) during heating went unanswered, its timeout invalidated the session,
+and a stop queued behind it was never sent. The library now keeps a session that
+still receives status after a request timeout and sends the queued command on it
+(FR-LIB-009). The retest with the rebuilt development build confirmed this: 3C
+(serial 5) went unanswered for 10 s, the queued stop (3A, serial 6) was sent on
+the same session at the moment of the timeout, without a reconnect, and was
+acknowledged 0.7 s later; heating stopped. No late 3C reply arrived. In a later
+step, keep-warm start (3B) sent while heating was likewise unanswered, and a
+following stop was acknowledged.
 
-On 2026-12-12, a standalone 4A with duration 3 was acknowledged and
+A standalone 4A with duration 3 was acknowledged and
 started keep-warm; the reported countdown went from 3 to 2 to 1 minutes.
 In one ready-state observation at 65 °C, the target changed from 80 to
 65 °C after 4A; this is not proof of a universal target rule. After natural
 completion, ready status twice reported 3 minutes, whereas after manual
 3A stop it reported 0. After power cycling, needs re-seat reported raw
 level approximately 720–730; after reseating without changing the water,
-ready reported approximately 790–800. The cause is unknown. On 2026-12-13
+ready reported approximately 790–800. The cause is unknown. Later,
 the updated build showed an unknown level in needs re-seat and a raw level
 of 841 after reseating. At 59 °C, 4A `03` received `C8` but no keep-warm
 transition was observed. After supervised heating to 70 °C, 4A `03`
@@ -43,7 +42,7 @@ to ready with a reported duration of 3 minutes. The owner later confirmed
 60 °C as the boundary. A separate 4A `03` in standby at 66 °C returned
 `00`. These observations predate the library's status guard.
 
-On 2026-12-13, an owner-run, separate diagnostic sent API 33 with empty
+An owner-run, separate diagnostic sent API 33 with empty
 content while the kettle was ready at 19 °C. One attempt timed out; a later
 attempt returned an API 33 reply beginning with `C8`. Its Across length and
 checksum were not checked. The owner confirmed that the second and third
@@ -53,7 +52,7 @@ verify the Wi-Fi version, other fields or the library implementation. See
 FR-LIB-017 in the evidence table below for the subsequent integration run.
 No device identifiers, network names or raw captures are reproduced here.
 
-On 2026-12-13 at 14:27:37–14:27:38 CET, the owner-run schedule diagnostic
+The owner-run schedule diagnostic
 sent API 43 once, with empty content, after checking the identity in an
 initial A4 frame. An API 43 reply with matching serial 1 and leading `C8`
 arrived approximately 0.67 s after the request. Offline inspection of the
@@ -67,7 +66,7 @@ these meanings and the remaining name/user-ID encoding are not yet
 confirmed. No schedule write (API 44) was sent. The observation does not
 prove that a schedule is absent or that reading cannot affect device state.
 
-On 2026-12-13 at 14:34:51 CET, the owner-run diagnostic sent API 48 once
+A later owner-run diagnostic sent API 48 once
 with prefix 0100 and empty content. The matching API 48 reply (serial 1)
 arrived approximately 0.19 s later with a single content byte 00, not C8.
 Offline inspection confirmed the 14-byte prefix-through-checksum length
@@ -79,7 +78,7 @@ operation is universally unsupported. The diagnostic originally reported
 unrecognized content from an accepted reply. No firmware update was
 initiated, and no update-status library or integration feature is verified.
 
-On 2026-12-13 at 14:37:25–14:37:26 CET, the owner-run diagnostic sent
+Another owner-run diagnostic sent
 API 49 once with prefix 0000 and empty content. The matching API 49 reply
 (serial 1) arrived approximately 0.87 s later with a single content byte
 00. Offline inspection confirmed its 14-byte prefix-through-checksum
@@ -97,7 +96,7 @@ this hypothesis. The subsequent owner-run diagnostic used one API 31 heartbeat
 with prefix 0100 and empty content, following the third-party description.
 The diagnostic does not send periodic heartbeats.
 
-On 2026-12-13 at 14:41:52 CET, the owner sent API 31 once and received
+The owner then sent API 31 once and received
 an API 31 packet with matching serial 1 approximately 0.17 s later. Its
 content is empty, without either C8 or 00. Offline comparison confirmed
 that the Across packet is byte-for-byte identical to the request; its
@@ -108,7 +107,7 @@ an exact API 31 echo separately. This does not verify a session-lifetime
 benefit, a periodic heartbeat interval or a library/integration feature.
 No periodic transmission has been implemented or tested.
 
-On 2026-12-13, the owner-run rename diagnostic first read the setup-hotspot
+The owner-run rename diagnostic first read the setup-hotspot
 `AP_ssid` through discovery. One initial attempt timed out during the TCP
 identity check and sent no write. A subsequent attempt verified the identity
 and sent API 45 exactly once with prefix 0100 and content `04`, the ASCII
@@ -121,13 +120,13 @@ prefix, not an absence of the observed change. The diagnostic now compares
 the literal string and permits underscores for exact restoration of a known
 original SSID. No private names or raw captures are reproduced here.
 
-This initial wire/read-back evidence verifies a setup-hotspot SSID change,
-not a library or HA rename operation, a universal name format, legacy-app
-display behavior, or persistence across a power cycle. The owner observed that the
-vendor app displayed a name without the setup hotspot's `AK_` prefix;
-that app convention must not be assumed to be device-side behavior.
-The owner subsequently confirmed that the vendor app displayed the new
-unprefixed test string, verifying the displayed-name change on this unit.
+This initial wire/read-back evidence verifies a setup-hotspot SSID change, not a
+library or HA rename operation, a universal name format, legacy-app display
+behavior, or persistence across a power cycle. The owner observed that the
+vendor app displayed a name without the setup hotspot's `AK_` prefix; that app
+convention must not be assumed to be device-side behavior. The owner
+subsequently confirmed that the vendor app displayed the new unprefixed test
+string, verifying the displayed-name change on this unit.
 
 Two subsequent owner-run API 45 requests reused serial 1: one attempted to
 restore the original prefixed AP name, and another supplied the original
@@ -163,11 +162,11 @@ API 45 execution. A byte-identical repeat of a successful request without a
 power cycle was not tested; the two serial-4 requests had different payloads.
 
 The owner subsequently confirmed disconnecting the base from mains power for
-approximately five seconds and reconnecting it. A read at 17:30:30 CET again
-reported the original unprefixed AP name. There was no separate discovery read
-immediately before disconnecting; the preceding successful capture is the
-last confirmed pre-restart value. This supports persistence through this
-specific power cycle, not a guarantee for all restarts or a verified cache reset.
+approximately five seconds and reconnecting it. A subsequent read again reported
+the original unprefixed AP name. There was no separate discovery read
+immediately before disconnecting; the preceding successful capture is the last
+confirmed pre-restart value. This supports persistence through this specific
+power cycle, not a guarantee for all restarts or a verified cache reset.
 
 After that restart, serial 1 with the test string received `C8` and changed the
 AP name; a second serial-1 request with the original unprefixed string also
@@ -284,12 +283,12 @@ No further boundary writes are needed for the selected application policy.
 | FR-LIB-001 | Wire frames in both directions | Malformed frames | — |
 | FR-LIB-002 | `KeepConnect`, first frame without a request, `app_cmd` 62 requests answered with the same API, reply checksum, persistent session reuse | Serial number wrap-around, timeouts and error mapping | — |
 | FR-LIB-003 | Broadcast probe and replies (kettle pick list during setup) | — | — |
-| FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base; level hidden in needs re-seat; keep-warm countdown observed. On 2026-12-15, read-only status observations showed code 0 at 22:52:45 followed by code 2 at 22:55:45 with 42 °C and 0 mL; code 3 followed reseating with water at 22:56:24 (1197 mL at 22:56:59). An empty-kettle cycle showed code 0 at 22:58:28, code 2 with the same 42 °C / 0 mL at 23:01:28, then code 3 on reseating at 23:02:47 with 0 mL. After installing the development bundle with the contextual parser, a second empty-kettle cycle showed code 0 at 23:16:01, code 2 at 23:19:02 with temperature and volume unknown, then code 3 at 23:19:30 with 25 °C and 0 mL. On 2026-12-16 at 08:52 UTC, after the owner installed the local development bundle and restarted the caller, the caller loaded the entry and reported Connected on; State was standby (code 2), On base was unknown, and temperature and water volume were unknown (target 40 °C). This confirms unknown-position handling and suppression of stale readings after a new session without a position seed. A second standby restart confirmed position seeding (see below). These observations did not exercise the push-silence watchdog. | Unknown state codes, short status block; sequence logic and position tracking; one update per frame in receive order (first frame, frames awaiting another reply, buffered push after a reply); foreign-IMEI frames ignored; position forgotten when a session ends or the push deadline expires; late API 36 replies quarantined without restoring position or readings | In an owner-run observation of a natural push interruption on an open connection, verify that the watchdog discards the prior position and that standby keeps position, temperature and water level unknown until a fresh status establishes position. |
-| FR-LIB-005 | Boil, stop, standby and standalone 4A acknowledged; three-minute countdown; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged; 3A stopped active keep-warm. HA showed Start keep-warm unavailable in ready and standby at 19 °C on 2026-12-13; no press was attempted. Owner-run protocol journal 2026-12-13 (session 3, UTC): boil to 65 °C without keep-warm (41, 39), ready at 65 °C; Start keep-warm with 3 min sent status request 36 (serial 8) at 21:33:32.401, received ready/65 °C at 21:33:33.387 and then sent 4A (serial 9) at 21:33:33.389, acknowledged 200; countdown 3 min; 3A (serial 10) at 21:34:01.912 acknowledged, ready. On 2026-12-16, a direct library call refused boil in standby after removal without sending 41 or 39 (see below). That refusal followed a confirmed off-base status, not an unknown position after push silence. | Duration validation, status guard rejections (standby, unknown or below 60 °C) and failures, no fallback on NACK; stop queued behind a closed session; boil refused by a push received after the status reply or by unknown position after push silence; a conflicting quarantined reply vetoes pending wake or heating writes without blocking Stop | In owner-run verification, confirm the updated library rejects a boil request while standby still has unknown position after a natural push interruption or recovery-triggered reconnect. Verify that neither API 41 nor API 39 was sent. The conflicting late-reply veto remains covered by loopback tests. |
+| FR-LIB-004 | Standby, ready, heating, off base and needs re-seat states; temperature and target; readings hidden off base; level hidden in needs re-seat; keep-warm countdown observed. Read-only status observations showed code 0 followed 3 min later by code 2 with 42 °C and 0 mL; code 3 followed reseating with water (1197 mL about 35 s later). An empty-kettle cycle showed code 0, code 2 with the same 42 °C / 0 mL 3 min later, then code 3 on reseating with 0 mL. After installing the development bundle with the contextual parser, a second empty-kettle cycle showed code 0, code 2 about 3 min later with temperature and volume unknown, then code 3 on reseating with 25 °C and 0 mL. After the owner installed the local development bundle and restarted the caller, the caller loaded the entry and reported Connected on; State was standby (code 2), On base was unknown, and temperature and water volume were unknown (target 40 °C). This confirms unknown-position handling and suppression of stale readings after a new session without a position seed. A second standby restart confirmed position seeding (see below). These observations did not exercise the push-silence watchdog. After a natural push silence, probe timeout and automatic reconnect, the first standby push on the new session kept on base, temperature and water level (see Overnight push-silence evidence). | Unknown state codes, short status block; sequence logic and position tracking; one update per frame in receive order (first frame, frames awaiting another reply, buffered push after a reply); foreign-IMEI frames ignored; position forgotten when a session ends or the push deadline expires; late API 36 replies quarantined without restoring position or readings | — |
+| FR-LIB-005 | Boil, stop, standby and standalone 4A acknowledged; three-minute countdown; boil refused off base; boil from standby (wake 41); stop queued behind an unanswered command sent and acknowledged; 3A stopped active keep-warm. HA showed Start keep-warm unavailable in ready and standby at 19 °C; no press was attempted. Owner-run protocol journal (session 3): boil to 65 °C without keep-warm (41, 39), ready at 65 °C; Start keep-warm with 3 min sent status request 36 (serial 8), received ready/65 °C about 1 s later and then sent 4A (serial 9) 2 ms later, acknowledged 200; countdown 3 min; 3A (serial 10) about 28.5 s after 4A acknowledged, ready. A direct library call refused boil in standby after removal without sending 41 or 39 (see below). After an automatic reconnect with standby position, temperature and water volume unknown, the owner pressed Boil in the HA card. Core logs show API 41 sent and acknowledged (`C8`), followed by API 39 sent and acknowledged (`C8`) on the connected session, with no replacement connection between the commands. The next reported state was heating (code 4), target 100 °C and water level raw 1254; subsequent reports continued to show heating. This confirms card dispatch with unknown volume and live wake-then-boil after reconnect. With keep-warm duration 3 min, the owner pressed Start keep-warm in the HA card. Core logs show that the integration reconnected before the status pre-read because a late reply was possible, sent API 36 and then API 4A (content `03`), which was acknowledged (`C8`) about 1 s after API 36. Keep warm (code 5) was reported about 1 s later with 79 °C and a remaining time of 3 min. The owner pressed Stop about 43 s later, and ready was reported about 1 s after Stop. Status pushes arrived about once per second throughout. A follow-up after the owner rebuilt and restarted the integration confirmed the `mm:ss` countdown by owner report. Core logs show API 41 and API 39 acknowledged (`C8`), followed by keep-warm (code 5) at 70 °C; a read-only snapshot showed `remaining_seconds: 161`. Notification behavior was not separately described. Stop after this keep-warm start was confirmed by state: standby (code 2) was reported with 69 °C and 0 min remaining; the 3A log line itself was not in the filtered log window. A follow-up library change uses the newest pushed status instead of the API 36 pre-read before 4A. In the next test, entity timestamps showed Start keep-warm 19 s after Boil and Stop 26 s after Start keep-warm; HA reported ready 1 s after Stop with 68 °C, target 68 °C and 0 min remaining. These states confirm the button activations and final state only. The user later clarified that HA had not been restarted after installing the bundle, so whether the updated library code was loaded is unconfirmed. No core log records were available for the test interval despite protocol logging being on; therefore API 36 absence and API 4A acknowledgement were unverified in that test and were confirmed later. On a surviving persistent session, boil sent 41 and 39 and keep-warm sent 4A without an API 36 pre-read or reconnect (see Overnight push-silence evidence). | Duration validation, status guard rejections (standby, unknown or below 60 °C) and failures, no fallback on NACK; stop queued behind a closed session; boil refused by a push received after the status reply or by unknown position after push silence; a conflicting quarantined reply vetoes pending wake or heating writes without blocking Stop | None required for release; a natural API 39 rejection with its single wake-and-retry has not occurred and is recorded if observed (owner-accepted test-only evidence). The conflicting late-reply veto remains covered by loopback tests. |
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
 | FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |
-| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection; request timeout keeps the session and a queued stop is sent and acknowledged on it | Malformed status, 45 s watchdog, no command replay, release on exit, late reply discarded; only the observed push envelope rearms recovery in loopback tests | Observe read-only probe recovery and resumed pushes after a natural interruption |
+| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection; request timeout keeps the session and a queued stop is sent and acknowledged on it. Natural push silence on an open session: one read-only probe at the 45 s deadline, probe timeout, session replacement and resumed pushes; matching-serial push completed a status read without reconnect; 14 h stable session (see Overnight push-silence evidence). | Malformed status, 45 s watchdog, no command replay, release on exit, late reply discarded; only the observed push envelope rearms recovery in loopback tests | None required for release; recovery by a successful probe has not occurred and is recorded if observed (owner-accepted test-only evidence). |
 | FR-LIB-010 | Setup by DNS name; wrong DNS name and IP address rejected on reconfiguration | IPv6, URLs and invalid IPv4 rejected; resolution at every connection | — |
 | FR-LIB-011 | Real IMEI in the kettle's TCP frames (shown as serial number) | Missing or foreign IMEI, later frame with another IMEI | — |
 | FR-LIB-012 | Owner-run HA status/control and name operations used the supported APIs; archived HA logs showed matching API/serial request-reply pairs for APIs 39, 3A, 41, 42 and 4A (OP-10). | Inspection confirms the client call sites use only APIs 33, 36, 39, 3A, 41, 42, 45 and 4A; encoder tests reject all other API codes, and discovery tests cover the probe. Forbidden and out-of-scope requests are not sent for live verification. | — |
@@ -297,33 +296,158 @@ No further boundary writes are needed for the selected application policy.
 | FR-LIB-014 | Not applicable: dangerous command must never be sent | Encoder rejects API 47, alternative hex spellings and arbitrary payloads; inspection confirms no client operation or override | None; no live test permitted |
 | FR-LIB-015 | Not applicable: dangerous command must never be sent | Encoder rejects API 35, alternative hex spellings and arbitrary payloads; inspection confirms no client operation or override | None; no live test permitted |
 | FR-LIB-016 | Not applicable: unsupported operations are excluded | Encoder rejects 46, 3F, 52, 53 and 3E, alternative hex spellings and arbitrary payloads; no client operation, override or re-pairing exception | None; local-only verification |
-| FR-LIB-017 | Owner-run HA startup 2026-12-13, 19:52 CET: one empty API 33 request on the existing session, reply serial `2` matching the request, reply content redacted in Core logs. HA diagnostics reported MCU `1.2`, `2400 W` nominal and a redacted Wi-Fi name; the enabled Wi-Fi sensor had a value. Earlier manual diagnostic confirmed the `C8` reply and Wi-Fi name. | Standalone API 33 and public raw-return path, bad acknowledgements and malformed fields | — |
-| FR-LIB-018 | Owner-run HA protocol journal 2026-12-13 (schema 1): capture start/stop, connection attempts, TCP connected, session ready/closed/failed, KeepConnect sent/echo, request sent/timeout, received API/serial/size/acknowledgement, every pushed status including unchanged repeats, malformed frame and status timeout events with UTC and monotonic timestamps and session numbers; a search found no IMEI, IP address, SSID, raw frame or response content. That journal predates the recovery probe events. | Queue overflow loss marker, passive attach/detach without added traffic or file I/O; probe send, completion, timeout and grace-expiry events in loopback tests, including the original probe timeout when configuration changes during the probe | During naturally occurring push interruptions on an open connection, collect owner-run journal evidence for `status_probe_sent` and its outcome (`status_probe_completed` with `reply` or `push_resumed`, or `status_probe_timeout`), and `status_probe_grace_expired` if the grace period expires. Check event order, session numbers, timestamps and absence of private fields. For a timeout, check that `timeout_s` reports the budget used when the probe started. Unobserved outcomes remain pending. |
-| FR-LIB-019 | Owner-run HA rename and exact name read-back on 2026-12-13; private diagnostics also covered matching API/serial C8, hyphens, 32/33 ASCII bytes and 32 UTF-8 bytes | Public API validation, prefixes, serialized read-back, mismatches, wrong serial, no retry, privacy | — |
+| FR-LIB-017 | Owner-run HA startup: one empty API 33 request on the existing session, reply serial `2` matching the request, reply content redacted in Core logs. HA diagnostics reported MCU `1.2`, `2400 W` nominal and a redacted Wi-Fi name; the enabled Wi-Fi sensor had a value. Earlier manual diagnostic confirmed the `C8` reply and Wi-Fi name. | Standalone API 33 and public raw-return path, bad acknowledgements and malformed fields | — |
+| FR-LIB-018 | Owner-run HA protocol journal (schema 1): capture start/stop, connection attempts, TCP connected, session ready/closed/failed, KeepConnect sent/echo, request sent/timeout, received API/serial/size/acknowledgement, every pushed status including unchanged repeats, malformed frame and status timeout events with wall-clock and monotonic timestamps and session numbers; a search found no IMEI, IP address, SSID, raw frame or response content. That journal predates the recovery probe events. Recovery journal: `status_timeout`, `status_probe_sent`, `status_probe_timeout` with the starting `timeout_s`, `session_failed`/`session_closed` and the next session in order, with timestamps and session numbers and no private fields (see Overnight push-silence evidence). | Queue overflow loss marker, passive attach/detach without added traffic or file I/O; probe send, completion, timeout and grace-expiry events in loopback tests, including the original probe timeout when configuration changes during the probe | None required for release; `status_probe_completed` and `status_probe_grace_expired` have not occurred and are recorded if observed (owner-accepted test-only evidence). |
+| FR-LIB-019 | Owner-run HA rename and exact name read-back; private diagnostics also covered matching API/serial C8, hyphens, 32/33 ASCII bytes and 32 UTF-8 bytes | Public API validation, prefixes, serialized read-back, mismatches, wrong serial, no retry, privacy | — |
 | FR-LIB-020 | Not applicable: excluded operations must never be sent | Encoder rejects every API outside the eight-code allowlist, including arbitrary payloads, aliases and unknown codes; no smart-config sender exists | None; local-only verification |
-| NFR-PERF-002 | — | Request timeout bounds probe send and receive; reader expires after one push grace interval without a confirmed push; a caller shares one deadline across probe waiting, replacement and its own requests without cancelling an independent probe | Observe probe and grace timing during a natural interruption |
+| NFR-PERF-002 | Probe sent 45 s after the last push, timed out after 10 s; close after 5 s and reconnect in about 0.2 s (see Overnight push-silence evidence). | Request timeout bounds probe send and receive; reader expires after one push grace interval without a confirmed push; a caller shares one deadline across probe waiting, replacement and its own requests without cancelling an independent probe | None required for release; grace timing after a successful probe has not occurred (owner-accepted test-only evidence). |
 
-On 2026-12-16, the owner restarted the caller within 120 seconds of confirming
-the kettle was seated. At 08:58:29 UTC, the read-only state was ready (code 3),
-On base on, temperature 21 °C and water volume 0 mL. Because code 3 independently
-establishes the position, this restart does not distinguish a restored seed
-from a fresh status.
+After the owner restarted HA, entity timestamps recorded Boil, then the
+keep-warm duration set to 3 min, Start keep-warm 6 s later and Stop 21 s after
+Start keep-warm. HA reported ready 1 s after Stop with 69 °C, target 70 °C and 0
+min remaining. These entity observations confirm button activations and final
+state, not protocol frames. The owner-provided protocol journal reported library
+version 0.4.0. At Start keep-warm, session 1 closed and session 2 connected.
+Session 2 received a ready/70 °C API 36 status push, then sent a redundant API
+36 request 1 ms later; it was acknowledged after 0.56 s. API 4A was sent 1 ms
+after that acknowledgement and acknowledged after 3.72 s, and keep-warm (code 5,
+3 min) was reported. Stop API 3A was acknowledged 0.55 s after it was sent;
+ready (code 3, 69 °C) followed about 1.0 s later. This confirms the command and
+stop path, but not the no-36 fast path on a surviving push session: the old
+session had already closed, so the replacement-session fallback ran. A
+subsequent library fix now checks for a status received during
+replacement-session setup before requesting API 36. Its regression test and full
+`make check` pass.
 
-Later that day, without touching the kettle, the owner let it enter standby
-(code 2) at 09:59:58 CET. At 10:02:07 CET it was still in standby with On base
-on. The owner restarted the caller without moving the kettle or using its controls.
-The startup log at 10:03:30 CET recorded standby (code 2), temperature 21 °C,
-target 40 °C and raw level 0. The entities initialized at 10:03:34 CET in
-standby with On base on, Connected on and water volume 0 mL. Unlike the
-earlier code 3 observation, this startup status cannot establish position
-on its own; it confirms that a short caller restart preserved the seated
-position via the seed.
+The next owner-run retest, after installing the rebuilt
+bundle and restarting HA, confirmed the no-pre-read path for FR-LIB-005 on
+an existing session. The journal (library version 0.4.0) recorded a Ready
+status push at 70 °C, followed about 14.2 s later by API 4A without a
+separate API 36 request or a reconnect. API 4A received ACK 200 after 0.91 s;
+Keep Warm was reported about 1.0 s later. Stop API 3A was sent about 30.6 s
+after API 4A, received ACK 200 after 0.81 s, and Ready at 69 °C was reported
+about 1.0 s later. The only API 36 request in the capture was part of
+startup, not Start Keep Warm. This retest did not exercise a replacement
+session during Start Keep Warm; that case remains covered by the loopback
+regression test, with live confirmation still pending.
 
-On 2026-12-16, the owner's direct library check on one persistent session
-reported ready (code 3) at 11:26:45 UTC, off base (code 0) at 11:26:53 UTC
-and standby (code 2) with `on_base=False` at 11:29:53 UTC without reseating.
+In a later test, the owner induced a network interruption by disabling the
+router rule that allows HA to reach the kettle and dropping the existing
+connection; the kettle stayed seated, powered and in standby. Exact block and
+unblock times were not recorded. The journal shows the last status push and
+`status_timeout` (45 s) 45.0 s later, confirming the push deadline. No
+`status_probe_sent` followed: the session failed 1 ms later and HA logged "No
+status while a request is pending". No request was outstanding (APIs 4A and 3A
+had been acknowledged), so the probe guard was blocked by the session's
+possible-late status-reply flag. This flag was most likely set by the startup
+API 36 exchange of the preceding retest, whose reply was classified as a push.
+The earlier reconnect before an explicit API 36 read is consistent with this.
+The journal does not record envelope details, so the classification is inferred.
+Replacement attempts 5 s and 25 s after the failure timed out after 10 s; the
+attempt 55 s after the failure connected and reported standby, on base, 63 °C
+and water level raw 1247. Base position was retained through the induced
+reconnect. No control command was sent. Because the interruption was induced and
+the probe was not sent, the FR-LIB-009, FR-LIB-018 and NFR-PERF-002 probe checks
+remain pending.
+
+The owner then supplied a new protocol journal from the 0.4.0 instrumented
+build. Its startup API 36 frame was marked `push_envelope: true`; later status
+frames were also push-envelope frames. After the last status arrived, 45 seconds
+later the journal recorded `status_probe_skipped` with `request_waiting: false`,
+no unanswered APIs, and `status_reply_pending: true`. No `status_probe_sent`
+followed. This confirms that a push-envelope API 36 reply sets the pending-reply
+guard and that the guard prevents the silence probe even after subsequent status
+pushes. This confirms the diagnostic cause, not the desired recovery behavior:
+no probe was sent and the session failed. Subsequent attempts timed out and
+later failed with `OSError`. A later read-only snapshot showed temperature and
+target as unavailable. An extended export of the same capture shows automatic
+reconnection after access was restored: the first valid status reported standby,
+on base and valid temperature and raw water-level readings. The information
+request (API 33) timed out separately; status pushes continued on the same
+connection. No control command was sent. The live push-envelope and
+skipped-probe diagnostics are confirmed; successful probe, probe-result/timeout
+and recovery checks remain pending under FR-LIB-009, FR-LIB-018 and
+NFR-PERF-002.
+
+The same capture shows the API 36 request used serial 1 and the
+push-envelope API 36 frame about 0.99 s later also used serial 1. This
+provides direct evidence that this frame matched the active read, rather than
+being an unrelated status push. The implementation now treats that exact
+match as a completed read without retaining the possible-late-reply guard;
+pushes with a different serial and cancelled or timed-out reads remain
+quarantined. A completed watchdog probe now grants one grace interval and
+cannot trigger a second probe without a subsequent push. Loopback tests cover
+the matching and mismatched cases, plus push and explicit replies to the
+probe. Full `make check` passes (359 tests).
+
+After the owner installed the updated development bundle and restarted the
+caller, the new export covered about 39 s. The initial
+API 36 request received a valid push-envelope reply with the same serial
+about 0.89 s after the send. Three later status pushes arrived about 8.5,
+14.3 and 15.1 s apart, all reporting standby with the base position and
+readings available. The caller reported connected. No status gap reached
+45 s, so this confirms startup and normal push delivery on the updated
+bundle, but does not show whether the watchdog guard permits the probe.
+The later overnight capture (see Overnight push-silence evidence) showed
+silence on an open session, the probe and its timeout outcome, and status
+after automatic recovery.
+
+The owner restarted the caller within 120 seconds of confirming the kettle was
+seated. Afterwards, the read-only state was ready (code 3), On base on,
+temperature 21 °C and water volume 0 mL. Because code 3 independently
+establishes the position, this restart does not distinguish a restored seed from
+a fresh status.
+
+Later, without touching the kettle, the owner let it enter standby (code 2).
+About 2 min later it was still in standby with On base on. The owner restarted
+the caller without moving the kettle or using its controls. The startup log
+recorded standby (code 2), temperature 21 °C, target 40 °C and raw level 0. The
+entities initialized about 4 s later in standby with On base on, Connected on
+and water volume 0 mL. Unlike the earlier code 3 observation, this startup
+status cannot establish position on its own; it confirms that a short caller
+restart preserved the seated position via the seed.
+
+After the owner started Boil from the HA card, Core logs later showed
+standby (code 2) with 95 °C and raw water level 1254. About nine minutes
+after that, the owner confirmed that the card still
+displayed temperature and volume in standby. A read-only HA snapshot showed
+Connected on, On base on, 88 °C and 1420 mL. This confirms that readings
+remain available in standby after heating establishes the seated position
+(FR-LIB-004). Retention across an interruption with a previously known position
+remains a separate live check.
+
+Later, while standby, the owner pressed Boil on the HA card again. Core logs
+show API 41 sent and acknowledged (`C8`), then API 39 sent and acknowledged
+(`C8`) without a replacement connection. About 2 s after the press, the kettle
+reported heating (code 4), 83 °C, target 100 °C and raw water level 1254. A
+read-only HA snapshot then showed Connected on, On base on, heating, 83 °C and
+1420 mL. This confirms repeat Boil from standby starts heating on the first
+press (FR-LIB-005).
+
+The owner then restarted Home Assistant while the kettle remained seated in
+standby. The integration reconnected about one minute later and immediately
+reported standby (code 2), 93 °C, target 98 °C and raw water level 1254. A
+read-only snapshot then showed Connected on, On base on, standby, 92 °C and 1420
+mL. This confirms position and readings restore after a Home Assistant restart
+with a known seated position (FR-INT-030, FR-LIB-004).
+
+After the owner removed the kettle from the base, the
+integration reported off base (code 0); the read-only snapshot showed
+Connected on, On base off, and unknown temperature and volume. The owner
+confirmed the card's Boil control was disabled. No API 41 or API 39 was sent
+in the observed test window. This confirms off-base measurement suppression and
+the card's off-base command gate (FR-LIB-004, FR-CARD-009).
+
+After the owner safely reseated the kettle, Core logs reported ready
+(code 3), and a read-only snapshot then showed
+Connected on, On base on, ready, 79 °C and 1407 mL. This confirms that base
+position and readings recover after reseating (FR-LIB-004).
+
+The owner's direct library check on one persistent session reported ready
+(code 3), off base (code 0) 8 s later and standby (code 2) with
+`on_base=False` 3 min after that, without reseating.
 The caller then invoked `async_boil(40)`. Only status request 36 was logged as
-sent. At 11:29:54 UTC the library reported standby with `on_base=False` and
+sent. About 1 s later the library reported standby with `on_base=False` and
 raised its local `AppKettleCommandRejectedError` (`Kettle is not on its base`,
 no rejected API). Neither wake 41 nor boil 39 was sent.
 
@@ -333,3 +457,77 @@ including on this path. The local refusal is reached only after the status
 request returns a decoded status; a timeout, protocol error or device
 rejection does not produce that refusal. The status and send logs plus the
 local exception establish the required behavior without a raw reply capture.
+
+In another test, the owner started a boil from standby at 58 °C with a 70 °C
+target. API 41 and API 39 were acknowledged (`C8`); the kettle reported heating
+at 57 °C and then 62 °C. The owner sent Stop (API 3A) during heating; it was
+acknowledged (`C8`), and the kettle reported ready at 64 °C. This Stop preceded
+the keep-warm start. The owner then pressed Start keep-warm for 3 min. A
+possible late reply caused a reconnect before the status pre-read; the empty
+malformed frame during reconnect was ignored. API 36 reported ready at 67 °C,
+API 4A (`03`) was acknowledged (`C8`), and the kettle entered keep-warm (code 5)
+at 67 °C with 3 min remaining. A read-only observation shortly afterwards showed
+keep-warm still active. The old HA remaining-time sensor exposed
+`reported_minutes: 3` but not `remaining_seconds`.
+
+After the owner rebuilt the integration bundle and restarted HA,
+the owner confirmed that the `mm:ss` countdown worked. Core logs show API 41
+and API 39 acknowledged (`C8`), followed by keep-warm (code 5) at 70 °C. A
+read-only snapshot showed `remaining_seconds: 161`; a later snapshot showed
+100 seconds, confirming that the exposed seconds value decreased during the
+cycle. The notification result was not separately reported. At the later
+snapshot the kettle was still in keep-warm; the owner subsequently confirmed
+pressing Stop. Core logs then reported standby (code 2), 69 °C and 0 min
+remaining, followed about 2 min later by standby at 68 °C and 0 min.
+A read-only snapshot confirmed standby and `remaining_seconds: 0`. This
+verifies the post-start Stop outcome; the filtered log window contained no
+matching API 3A entry, so the state outcome is confirmed but its command
+acknowledgement is not.
+
+## Overnight push-silence evidence
+
+The owner supplied a protocol journal (schema 1, library 0.4.0, push deadline
+45 s, KeepConnect heartbeat off) covering about 17 hours after an HA restart
+with the current build. A search found no IMEI, IP address, SSID, raw frame or
+response content. Times are UTC.
+
+- **Session 1, lifted kettle.** Pushes arrived about every 15 s. At 18:14:14
+  the kettle was lifted and pushes on that session stopped. Exactly 45 s after
+  the last push, the library sent one read-only probe (API 36, serial 3,
+  `status_probe_sent`). It was not answered; `status_probe_timeout` reported
+  `timeout_s` 10.0, the session failed with `AppKettleTimeoutError` and closed
+  5 s later.
+- **Session 2, recovery and commands.** The new session connected at once and
+  received an off-base push. Its API 36 request (serial 4) was answered by a
+  push-envelope frame with the same serial 1.3 s later, which completed the
+  read without quarantine or reconnect. After reseating, Boil sent 41 and 39
+  (both acknowledged 200) with no API 36 before them and no reconnect; heating
+  followed 1 s later. When the kettle reported ready at 70 °C, Start keep-warm
+  sent 4A (5 min) without an API 36 pre-read; it was acknowledged after 0.76 s,
+  keep-warm counted down 5 to 1 min, then ready and standby followed.
+- **Session 2, natural silence.** At 21:13:14 pushes stopped while the kettle
+  stood idle in standby. After 45 s the library sent one probe (serial 9); it
+  timed out after 10.0 s, and the session failed and closed after 5 s.
+- **Session 3, retained position.** The replacement connected in 0.22 s. Its
+  first push was standby (code 2), which does not establish position, and it
+  reported on base, 35 °C and raw level 1300 from the retained position. The
+  API 36 read (serial 10) was completed by a matching-serial push and API 33
+  replied. The session then ran for 14 hours to the end of the capture with
+  5,206 frames, a median push interval of 15 s, a maximum of 30 s, every
+  acknowledgement 200 and no failure or probe.
+
+HA Core logs show matching warnings, `Kettle connection lost: Read-only status
+probe timed out`, each followed by `Kettle connection established` about 6 s
+later. Each recovery left about 62 s without status: the 45 s deadline, the
+10 s probe, 5 s close and about 1 s reconnect. The silent session ignored the
+probe while a new connection received status at once, so reconnecting is the
+effective recovery path on this kettle.
+
+This confirms on the kettle the push deadline, a single probe and its timeout
+outcome with the budget used at the start, session replacement, resumed status,
+retained base position, boil and keep-warm without API 36 on a surviving
+session, and matching-serial completion. A probe completed by a reply or a
+resumed push, grace expiry after a successful probe, and a natural API 39
+rejection with its single retry did not occur. The owner accepted them as
+test-only evidence for release (2026-12-19). They cannot be induced safely and
+are recorded if they ever occur naturally.

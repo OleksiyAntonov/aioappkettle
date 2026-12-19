@@ -156,6 +156,7 @@ def test_parse_status_keep_warm_rounds_up() -> None:
     status = parse_status(bytes.fromhex("0005003D50640344"))
     assert status.state is KettleState.KEEP_WARM
     assert status.keep_warm_remaining_min == 2
+    assert status.keep_warm_remaining_s == 61
 
 
 def test_parse_status_standby_requires_position_context() -> None:

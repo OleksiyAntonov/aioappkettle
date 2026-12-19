@@ -17,9 +17,13 @@ SPDX-License-Identifier: Apache-2.0
   status response grants one more 45-second push grace period. Only a
   confirmed push (`wifi_cmd` 62 without `app_cmd`) resets the push deadline
   and normally restores the probe budget, including when drained behind a
-  command reply. If a status read times out or a push completes a read or
-  probe, discard possible late status replies and reconnect before the
-  next explicit API 36 exchange, including queued requests. Quarantine
+  command reply. A pushed API 36 frame with the active request's serial
+  completes that read without leaving a possible late status reply pending. A
+  mismatched pushed API 36 frame that completes a read or probe, or a timed-out
+  read, remains quarantined: discard subsequent non-push API 36 frames and
+  reconnect before the next explicit API 36 exchange, including queued
+  requests. A completed probe grants one push grace interval; do not probe
+  again on that connection. Quarantine
   starts before decoding if the API 36 reply future or sending task has
   been cancelled, even during a blocked send. Caller cancellation while
   waiting for a probe invalidates the session; a caller deadline alone

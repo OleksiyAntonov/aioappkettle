@@ -158,18 +158,19 @@ base position by itself. The client remembers the last confirmed position
 across standby: after code 0, code 2 retains off-base position and hides
 temperature and level; a seated state (codes 1, 3, 4 or 5) restores on-base
 position. A caller can seed the position with `AppKettleClient(on_base=...)`,
-for example after a restart shorter than the base's standby delay; the seed
-is treated like a confirmed position until a status establishes one. With no
+for example after a restart; the seed is treated like a confirmed position
+until a status establishes one. With no
 preceding or seeded position, standby position and its measurements remain
 unknown. Each accepted status frame is decoded once, in receive order, by the session
 reader, whichever exchange consumes it: the first frame after `KeepConnect`,
 frames skipped while awaiting another reply and pushed frames all count, and
 a persistent request reuses the reader's decoded status. Frames from another
-kettle (an unverified IMEI read) never change position. Position holds only
-within one continuous session: it is forgotten when a standalone exchange
-ends or a persistent session closes, fails or reaches its push deadline,
-because the kettle may be lifted while no status arrives. A constructor
-seed applies only until the first such invalidation. Unknown state codes do not
+kettle (an unverified IMEI read) never change position. The position is
+kept for the client's lifetime across standalone exchanges, session loss,
+push deadlines and reconnects. A standby kettle is rarely moved, and lifting
+it or re-powering the base reports codes 0 or 1 that replace the position;
+forgetting it after a short connection loss hid all readings until the
+kettle was re-seated (owner decision). Unknown state codes do not
 change the last confirmed position, but their measurements remain unknown.
 In needs re-seat, the temperature remains available but the potentially
 unreliable level is hidden.
@@ -178,7 +179,7 @@ unreliable level is hidden.
 
 The probe `Probe#YYYY-MM-DD-HH-MM-SS-1` goes to UDP 15103, either as a
 broadcast (`async_discover`) or to one configured kettle
-(`async_probe_host`). A capture on one kettle (firmware 0.4.9, 2026-12-11)
+(`async_probe_host`). A capture on one kettle (firmware 0.4.9)
 confirmed the reference layout. The reply is ASCII text separated by `#`
 with at least seven fields, for example (identifiers replaced):
 
@@ -211,7 +212,7 @@ also accepts only datagrams from the probed host.
 `AppKettleClient.async_get_info` rejects replies whose IMEI differs from the
 configured one.
 
-Captures of one kettle (firmware 0.4.9, 2026-12-11) suggest the following
+Captures of one kettle (firmware 0.4.9) suggest the following
 `deviceStatus` byte layout (bytes 0-based). These are hypotheses, not verified
 meanings. Only the base flag (byte 1 non-zero) and the raw level (bytes 6–7)
 are decoded (FR-LIB-006), and the level is meant to be used only through a
@@ -254,7 +255,7 @@ given, one status request (API 36, SR-012), then listens and prints every
 received frame with its time since connecting and the decoded status. The
 owner operates the kettle by hand during the capture.
 
-Capture of 2026-12-11 (label `boil`, firmware 0.4.9, owner started the boil
+A capture (label `boil`, firmware 0.4.9, owner started the boil
 by hand): while the session stayed open, the kettle pushed an API 36 status
 frame about once per second (0.8–1.0 s apart, at least 66 s after
 connecting) without further requests. Each frame used `wifi_cmd` `62`
@@ -265,7 +266,7 @@ The pushed status tracked the water temperature (34 → 40 °C) and the state
 change heating → ready. The reply checksum equals `checksum()` over the
 stuffed bytes, including a frame where serial `AA` was stuffed to `AA 55`.
 
-A second capture (`boil-60`, 2026-12-11, CET) lasted 300.01 seconds with
+A second capture (`boil-60`) lasted 300.01 seconds with
 121 received frames and ended at the script's timeout, not remote EOF.
 Heating status rose from 43 to 60 °C; at elapsed 72.32 s it became ready.
 Off-base status appeared at 87.37 s and ready returned at 110.29 s.
@@ -315,9 +316,8 @@ requests in the operation share one timeout (NFR-PERF-002). Expiry while
 waiting leaves the independently bounded probe running. If the probe closes
 the session, a command queued while connected may open a new session before
 its first send, using the remaining time.
-On the push deadline the reader clears the remembered base position and
-latest status before probing. Standby (code 2) cannot restore that position,
-and boiling requires a confirmed on-base state before and after any wake.
+On the push deadline the reader clears the session's latest status before
+probing; the client keeps the remembered base position.
 If a push completes the probe or an explicit API 36 read, or if an explicit
 read times out, only pushes may update the old connection's status. The
 next explicit API 36 exchange reconnects first. A successful replacement
@@ -362,14 +362,25 @@ session has passed its initial identity check; an empty IMEI is not trusted.
 reuses a connected persistent session.
 
 **Commands (FR-LIB-005).** Boil validates its ranges before connecting
-(SR-008), reads the status in the same session, refuses off the base
-according to the newest status already received in the session (frames
-buffered with the reply or pushed after it included), wakes the kettle
-(API 41) unless it is heating or keeping warm, checks the position again
-after the wake reply and then sends API 39. Keep-warm checks the same newest
+(SR-008), reads the status in the same session (a live persistent session
+uses its newest pushed status without sending API 36, so a possible late
+status reply does not force a session replacement that a sleeping base may
+not answer in time), refuses only an explicit
+off-base position according to the newest status already received in the
+session (frames buffered with the reply or pushed after it included), wakes
+the kettle (API 41) unless it is heating or keeping warm, checks again after
+the wake reply and then sends API 39. An unknown position does not block
+boiling; the kettle itself refuses to heat without a seated jug. If the
+kettle rejects API 39, boil sends API 41 once more, repeats the off-base
+check and sends API 39 one more time; a second rejection is raised. A NACK
+means the command was not executed, so this cannot double a boil (SR-004);
+timeouts and local refusals are never retried. Keep-warm checks the same newest
 status. A NACK raises `AppKettleCommandRejectedError` with the API name and
 raw reply content, without discarding a healthy session. Standalone keep-warm
-requests status in the same locked session, refuses standby or an unknown or
+checks status in the same locked session (in a live persistent session, the
+newest pushed status without sending API 36, as for boil; otherwise, or when
+a replacement session has no status yet, an API 36 read), refuses standby or
+an unknown or
 sub-60 °C temperature with a machine-readable rejection reason, and otherwise
 sends 4A without waking or fallback. A status failure prevents the command.
 The persistent listener applies complete status frames already buffered behind
@@ -430,14 +441,16 @@ implemented.
 
 Invalid command ranges raise `AppKettleCommandRejectedError` before network
 traffic. Invalid host names and calibration data raise `ValueError`. The
-library never retries a command (SR-004).
+library never retries a command (SR-004), except the single wake-and-retry
+after a rejected boil (FR-LIB-005).
 
 ## 7. Data model
 
 `KettleStatus`: `state` (`KettleState`: off_base, needs_reseat, standby,
 ready, heating, keep_warm, unknown), `state_code` (raw), `temperature_c`,
 `target_temperature_c`, `water_level_raw` (uncalibrated, not millilitres)
-and `keep_warm_remaining_min`; each is `None` when unknown (SR-006).
+`keep_warm_remaining_min` and the reported seconds `keep_warm_remaining_s`;
+each is `None` when unknown (SR-006).
 
 `KettleInfo`: `imei`, `host` (reply source), `firmware_version`, `wifi_ssid`,
 `on_base`, `water_level_raw` and `details` (the decoded JSON object).
@@ -502,10 +515,10 @@ them; only those affecting the library are listed here.
 | OP-1 | Across layer implemented from the references. Wake 41, boil 39 and start keep-warm 4A were acknowledged; the keep-warm countdown and stop 3A during keep-warm were observed on the owner's kettle. The removed 3B/3C commands went unanswered. | FR-LIB-004, FR-LIB-005 |
 | OP-2 | Meaning of `deviceStatus` and unknown reply fields. API 36 code 2 does not independently establish base position; after client startup, a first status of code 2 leaves position and readings unknown until another state confirms it. | FR-LIB-004 |
 | OP-3 | Case of the hexadecimal frame length (lowercase assumed) | FR-LIB-001 |
-| OP-8 | Persistent session confirmed 2026-12-11 (push, connection loss and reconnection); longer session lifetime, keep-warm push and contention with another controller are still unknown | — |
+| OP-8 | Persistent session confirmed on the owner's kettle (push, connection loss and reconnection); longer session lifetime, keep-warm push and contention with another controller are still unknown | — |
 | OP-9 | State code 1 after switching the base on, until the kettle is lifted and set back, is `needs_reseat`. Temperature remains available but its accuracy is unverified; the raw level is hidden after differing before and after reseating. Hiding and recovery were verified on the owner's kettle. | FR-LIB-004 |
-| OP-10 | Archived HA Core logs, 2026-12-12 22:18 to 2026-12-13 00:57 CET: matching API and serial in 32 request/reply pairs (`39`: 8; `3A`: 4; `41`: 9; `42`: 2; `4A`: 9, including a `00` rejection). No mismatch in this sample from one kettle. Correlation is unchanged; in particular, API 36 can be unsolicited. | FR-LIB-009 |
-| OP-11 | The owner's 2026-12-11 discovery captures show zero-based field 3 `0.4.9` and field 4 `&&1`. The 2026-12-13 HA read reports MCU `1.2` via API 33, separately from registry firmware `0.4.9`. Field 4 is not the literal API 33 version on this kettle; its meaning remains unknown. | FR-LIB-006, FR-LIB-017 |
+| OP-10 | Archived HA Core logs covering about 2 h 39 min: matching API and serial in 32 request/reply pairs (`39`: 8; `3A`: 4; `41`: 9; `42`: 2; `4A`: 9, including a `00` rejection). No mismatch in this sample from one kettle. Correlation is unchanged; in particular, API 36 can be unsolicited. | FR-LIB-009 |
+| OP-11 | The owner's discovery captures show zero-based field 3 `0.4.9` and field 4 `&&1`. A later HA read reports MCU `1.2` via API 33, separately from registry firmware `0.4.9`. Field 4 is not the literal API 33 version on this kettle; its meaning remains unknown. | FR-LIB-006, FR-LIB-017 |
 | OP-12 | The vendor app's discovery suffix is reported as weekday `W`, while this client sends `-1` and other reference clients send `-2`. Owner-kettle replies have been observed for `-1`; do not change the probe without new evidence. | FR-LIB-003 |
-| OP-13 | In 18 distinct archived API 36 frames (2026-12-11 18:08:54–18:09:13 CET), raw content offset 1 (immediately following `C8`) was `00` during heating and ready. This is consistent with, but does not establish, the reported normal-mode meaning. Other mode values remain unverified; no schedule APIs were sent for this check. | FR-LIB-004 |
-| OP-14 | Six archived initial API A4 frames from 2026-12-13 began with `41`, `4B`, `80`, `9F`, `D3` and `F7`. The first byte is not a fixed `C8`. The remaining layout is unverified, so A4 remains an identity frame, not a status source. | FR-LIB-006 |
+| OP-13 | In 18 distinct archived API 36 frames (one 19-second window), raw content offset 1 (immediately following `C8`) was `00` during heating and ready. This is consistent with, but does not establish, the reported normal-mode meaning. Other mode values remain unverified; no schedule APIs were sent for this check. | FR-LIB-004 |
+| OP-14 | Six archived initial API A4 frames began with `41`, `4B`, `80`, `9F`, `D3` and `F7`. The first byte is not a fixed `C8`. The remaining layout is unverified, so A4 remains an identity frame, not a status source. | FR-LIB-006 |

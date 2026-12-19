@@ -214,4 +214,5 @@ def parse_status(content: bytes, *, previous_on_base: bool | None = None) -> Ket
         keep_warm_remaining_min=math.ceil(keep_warm_s / 60),
         state_code=content[1],
         on_base=on_base,
+        keep_warm_remaining_s=keep_warm_s,
     )

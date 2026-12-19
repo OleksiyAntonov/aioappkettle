@@ -14,6 +14,8 @@ controls without a cloud account or third-party runtime dependencies. Requires
 Python 3.14.2 or newer. For Home Assistant, see
 [ha-appkettle](https://github.com/OleksiyAntonov/ha-appkettle).
 
+![aioappkettle banner with an unbranded kettle on its base](https://raw.githubusercontent.com/OleksiyAntonov/aioappkettle/main/docs/_static/appkettle-pypi-readme-banner-1200x600.png)
+
 > [!WARNING]
 > Heat only with water in the kettle and stay nearby. The local protocol is
 > unauthenticated and unencrypted; isolate the kettle and never expose its
