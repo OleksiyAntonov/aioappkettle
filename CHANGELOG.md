@@ -13,6 +13,12 @@ The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Strip API 36 acknowledgement bytes before validating status length; ignore
+  overlong status frames without changing the last confirmed base position,
+  and record their raw status bytes in the opt-in protocol journal.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

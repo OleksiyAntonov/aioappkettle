@@ -35,7 +35,8 @@ ACK_OK: Final = 0xC8
 
 # Head, length, prefix, message ID, serial, API, retain and checksum.
 _MIN_FRAME: Final = 1 + 2 + 2 + 6 + 1 + 1 + 2 + 1
-_STATUS_LENGTH: Final = 10
+STATUS_CONTENT_LENGTH: Final = 10
+STATUS_MIN_CONTENT_LENGTH: Final = STATUS_CONTENT_LENGTH - 2
 
 
 class Api(StrEnum):
@@ -177,14 +178,17 @@ def parse_status(content: bytes, *, previous_on_base: bool | None = None) -> Ket
     Layout: pad, state, keep-warm seconds (2), temperature, target
     temperature, raw water level (2), pad (2). Off the base, temperature and
     water level are unknown (SR-006). The water level is also unknown while
-    the kettle needs reseating and is not in millilitres (design §3.3).
-    Standby does not establish base position: callers may pass the previous
-    confirmed position, otherwise temperature and water level remain unknown.
+    the kettle needs reseating and is not in millilitres (design §3.3). The
+    status may omit up to two trailing padding bytes. Standby does not establish
+    base position: callers may pass the previous confirmed position, otherwise
+    temperature and water level remain unknown.
     """
-    if len(content) == _STATUS_LENGTH + 1 and content[0] == ACK_OK:
+    if content and content[0] == ACK_OK:
         content = content[1:]
-    if len(content) < _STATUS_LENGTH - 2:
+    if len(content) < STATUS_MIN_CONTENT_LENGTH:
         raise AppKettleProtocolError("Status block is too short")
+    if len(content) > STATUS_CONTENT_LENGTH:
+        raise AppKettleProtocolError("Status block is too long")
     state = _STATES.get(content[1], KettleState.UNKNOWN)
     keep_warm_s = int.from_bytes(content[2:4], "big")
     on_base: bool | None

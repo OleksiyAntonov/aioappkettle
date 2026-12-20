@@ -269,9 +269,11 @@ Only API 45 uses request prefix `0100`; its ACK is matched by API and serial.
 The write and one exact discovery read-back after the diagnostic's one-second
 settling interval share the client lock. Errors remain explicit, and no write
 is retried or restored. Name payloads and replies are redacted in debug logs;
-protocol events retain metadata only. Other command prefixes and reply matching
-are unchanged. The private diagnostic alone did not verify the library name
-API or HA text entity; see FR-LIB-019 below for the subsequent integration run.
+their protocol events retain metadata only. For diagnostics, malformed API 36
+status lengths are the exception: the opt-in protocol journal records their
+raw status content. Other command prefixes and reply matching are unchanged.
+The private diagnostic alone did not verify the library name API or HA text
+entity; see FR-LIB-019 below for the subsequent integration run.
 
 After these checks, a separate owner-run write restored the selected original
 unprefixed ASCII AP name with a matching `C8` and exact discovery read-back.

@@ -281,6 +281,31 @@ async def test_get_status(serve: Any) -> None:
     assert kettle.requests == [("36", b"")]
 
 
+async def test_overlong_status_is_logged_and_does_not_change_base_position(serve: Any) -> None:
+    """Malformed status padding cannot overwrite the last confirmed base position."""
+    malformed_status = b"\xc8" + STANDBY_STATUS + b"\x00"
+    kettle = FakeKettle({"36": STANDBY_STATUS}, startup_status=malformed_status)
+    client = AppKettleClient(
+        "127.0.0.1", "123", port=await serve(kettle.handler), timeout=2, on_base=True
+    )
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue(maxsize=100)
+    client.set_protocol_queue(queue)
+
+    status = await client.async_get_status()
+
+    assert status.state is KettleState.STANDBY
+    assert status.on_base is True
+    assert status.temperature_c == 20
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    malformed = [event for event in events if event.event == "malformed_status_length"]
+    assert len(malformed) == 1
+    assert malformed[0].data == {
+        "content_bytes": 12,
+        "status_bytes": 11,
+        "content_hex": malformed_status.hex(),
+    }
+
+
 def test_status_sequence_keeps_off_base_through_standby_until_reseated() -> None:
     """FR-LIB-004: standby after removal keeps readings unknown until reseating."""
     client = AppKettleClient("127.0.0.1", "123")

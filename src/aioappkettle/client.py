@@ -18,6 +18,9 @@ import time
 from typing import NamedTuple, Self
 
 from .across import (
+    ACK_OK,
+    STATUS_CONTENT_LENGTH,
+    STATUS_MIN_CONTENT_LENGTH,
     AcrossReply,
     Api,
     build_across,
@@ -147,6 +150,18 @@ class _Session:
         if self._verify_identity and imei != self._client.imei:
             raise AppKettleIdentityError(imei)
 
+    def _record_unexpected_status_length(self, content: bytes) -> int:
+        """Record raw API 36 content only when its decoded length is unexpected."""
+        status_length = len(content) - int(bool(content) and content[0] == ACK_OK)
+        if not STATUS_MIN_CONTENT_LENGTH <= status_length <= STATUS_CONTENT_LENGTH:
+            self._record_protocol(
+                "malformed_status_length",
+                content_bytes=len(content),
+                status_bytes=status_length,
+                content_hex=content.hex(),
+            )
+        return status_length
+
     def _process_frame(self, frame: bytes) -> tuple[AcrossReply, KettleStatus | None, bool] | None:
         """Decode one received frame; return ``None`` for a frame without a reply.
 
@@ -184,6 +199,7 @@ class _Session:
             push_envelope=push_envelope,
         )
         status = None
+        discard_status = False
         identity_validated = imei == self._client.imei or (
             self._allow_identityless_status_push
             and self.reported_imei == self._client.imei
@@ -203,20 +219,23 @@ class _Session:
                         reply.content
                     )
                 return None
-            status = self._client._parse_status(reply.content)  # noqa: SLF001
-            self.latest_status = status
-            self._record_protocol(
-                "status",
-                state=status.state.value,
-                state_code=status.state_code,
-                on_base=status.on_base,
-                temperature_c=status.temperature_c,
-                target_temperature_c=status.target_temperature_c,
-                water_level_raw=status.water_level_raw,
-                keep_warm_remaining_min=status.keep_warm_remaining_min,
-                keep_warm_remaining_s=status.keep_warm_remaining_s,
-            )
-        return reply, status, status is not None and push_envelope
+            status_length = self._record_unexpected_status_length(reply.content)
+            discard_status = status_length > STATUS_CONTENT_LENGTH
+            if not discard_status:
+                status = self._client._parse_status(reply.content)  # noqa: SLF001
+                self.latest_status = status
+                self._record_protocol(
+                    "status",
+                    state=status.state.value,
+                    state_code=status.state_code,
+                    on_base=status.on_base,
+                    temperature_c=status.temperature_c,
+                    target_temperature_c=status.target_temperature_c,
+                    water_level_raw=status.water_level_raw,
+                    keep_warm_remaining_min=status.keep_warm_remaining_min,
+                    keep_warm_remaining_s=status.keep_warm_remaining_s,
+                )
+        return None if discard_status else (reply, status, status is not None and push_envelope)
 
     def _conflicts_with_heating_status(self, content: bytes) -> bool:
         latest = self.latest_status

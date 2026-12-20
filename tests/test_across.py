@@ -152,6 +152,14 @@ def test_parse_status_heating(prefix: str) -> None:
     assert status.keep_warm_remaining_min == 0
 
 
+def test_parse_status_strips_ack_and_rejects_extra_bytes() -> None:
+    content = bytes.fromhex("00020000146400000000")
+    assert parse_status(b"\xc8" + content).state is KettleState.STANDBY
+
+    with pytest.raises(AppKettleProtocolError, match="too long"):
+        parse_status(b"\xc8" + content + b"\x00")
+
+
 def test_parse_status_keep_warm_rounds_up() -> None:
     status = parse_status(bytes.fromhex("0005003D50640344"))
     assert status.state is KettleState.KEEP_WARM
