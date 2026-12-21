@@ -528,8 +528,26 @@ effective recovery path on this kettle.
 This confirms on the kettle the push deadline, a single probe and its timeout
 outcome with the budget used at the start, session replacement, resumed status,
 retained base position, boil and keep-warm without API 36 on a surviving
-session, and matching-serial completion. A probe completed by a reply or a
-resumed push, grace expiry after a successful probe, and a natural API 39
-rejection with its single retry did not occur. The owner accepted them as
-test-only evidence for release (2026-12-19). They cannot be induced safely and
-are recorded if they ever occur naturally.
+session, and matching-serial completion. That capture did not exercise
+probe completion, grace expiry after a successful probe, or a natural API 39
+rejection with its single retry. The owner accepted loopback coverage for
+these cases for release. Do not force them on the kettle.
+
+### Follow-up journal
+
+- **FR-LIB-009, FR-LIB-018, NFR-PERF-002:** Seven probes completed with
+  `status_probe_completed` and `result: push_resumed`, keeping the same
+  connection. In one case a push with a different serial arrived 146 ms
+  after the request, followed by a frame with the request serial. When pushes
+  stopped again, the journal recorded `status_reply_pending: true` and the
+  session was replaced rather than sending another probe. This confirms
+  recovery by resumed pushes, not the separate reply-only grace path.
+- **FR-LIB-004:** A 12-byte acknowledged API 36 frame previously decoded as
+  off base at reconnect; subsequent standby frames inherited that position.
+  After a normal off-base/ready sequence restored readings, standby retained
+  `on_base: true` with temperature and water level across multiple session
+  replacements. The overlong frame did not recur in the follow-up window,
+  and no `malformed_status_length` event was recorded. The capture identifies
+  library version `0.4.0`, not the exact build. Discarding an overlong frame
+  without changing base position is verified by a loopback regression test,
+  not by a live recurrence.
