@@ -551,3 +551,11 @@ these cases for release. Do not force them on the kettle.
   library version `0.4.0`, not the exact build. Discarding an overlong frame
   without changing base position is verified by a loopback regression test,
   not by a live recurrence.
+
+## Released integration installation
+
+On 2026-12-21, the owner reported installing the released `appkettle` 0.2.1
+integration, which pins `aioappkettle` 0.4.1. This records deployment only;
+no post-install behavior checks or new protocol capture were reported. The
+overlong API 36 regression remains verified by the loopback test, not by a
+live recurrence.
