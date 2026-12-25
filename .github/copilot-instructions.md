@@ -17,7 +17,7 @@ the README "Used by" line.
 | --- | --- |
 | `src/aioappkettle/` | Library (all protocol and socket code). Published to PyPI. |
 | `src/aioappkettle/requirements.json` | Generated library requirements manifest, shipped in the package. |
-| `tests/` | Library tests (loopback servers, mocked UDP); `tests/scripts/` tests the tooling. |
+| `tests/` | Library tests (loopback servers, mocked UDP). |
 | `docs/requirements/` | Library requirements (overview in `index.md`). |
 | `docs/design.md` | Protocol, architecture and detailed design. |
 | `docs/live-verification.md` | Owner-run live verification record per requirement. |
@@ -128,8 +128,8 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
     equal `__version__`; only the user creates tags. Tags do not publish:
     the PyPI and TestPyPI workflows start manually and run only from the
     highest `vX.Y.Z` tag, which must be on `main` and equal `__version__`
-    (`scripts/versioning.py release-tag`).
+    (`belaypin version release-tag`).
     Public release requires fresh traceability outputs and every library
     requirement marked exactly `Verified` against recorded evidence
-    (`scripts/traceability.py --require-verified`); routine CI may check
+    (`belaypin trace --require-verified`); routine CI may check
     work in progress without requiring all statuses to be `Verified`.

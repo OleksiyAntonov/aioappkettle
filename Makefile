@@ -41,20 +41,20 @@ test: ## Run tests with coverage
 	$(UV) run pytest --cov --cov-report=term
 
 traceability: ## Regenerate the traceability matrix and src/aioappkettle/requirements.json
-	$(UV) run python scripts/traceability.py
+	$(UV) run belaypin trace
 
 traceability-check: ## Fail if the matrix or requirements manifest is stale or inconsistent
-	$(UV) run python scripts/traceability.py --check
+	$(UV) run belaypin trace --check
 
 version-show: ## Show the library version
-	$(UV) run python scripts/versioning.py show
+	$(UV) run belaypin version show
 
 version-check: ## Fail on an invalid version or changelog
-	$(UV) run python scripts/versioning.py check
+	$(UV) run belaypin version check
 
 version-bump: ## Bump PART=major|minor|patch
 	@test -n "$(PART)" || { echo "usage: make version-bump PART=major|minor|patch"; exit 2; }
-	$(UV) run python scripts/versioning.py bump $(PART)
+	$(UV) run belaypin version bump $(PART)
 
 version-major: ## Bump the MAJOR version (breaking API change)
 	@$(MAKE) --no-print-directory version-bump PART=major

@@ -33,9 +33,9 @@ jobs:
             echo "::error::$GITHUB_REF_NAME is not on main"
             exit 1
           fi
-          git tag --list | uv run python scripts/versioning.py release-tag "$GITHUB_REF_NAME"
-      - run: uv run python scripts/traceability.py --require-verified
-      - run: uv run python scripts/versioning.py check
+          git tag --list | uv run belaypin version release-tag "$GITHUB_REF_NAME"
+      - run: uv run belaypin trace --require-verified
+      - run: uv run belaypin version check
       - run: uv run pytest
       - run: uv run sphinx-build -W --keep-going -b html docs docs/_build/html
       - run: uv build

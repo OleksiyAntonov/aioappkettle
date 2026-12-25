@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.14.2"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -24,6 +24,7 @@ source = { editable = "." }
 
 [package.dev-dependencies]
 dev = [
+    { name = "belaypin" },
     { name = "furo" },
     { name = "mypy" },
     { name = "myst-parser" },
@@ -49,6 +50,9 @@ lint = [
     { name = "reuse" },
     { name = "ruff" },
 ]
+process = [
+    { name = "belaypin" },
+]
 test = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -60,6 +64,7 @@ test = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "belaypin", specifier = "==0.1.2" },
     { name = "furo", specifier = "==2025.12.19" },
     { name = "mypy", specifier = "==2.5.0" },
     { name = "myst-parser", specifier = "==5.2.1" },
@@ -85,6 +90,7 @@ lint = [
     { name = "reuse", specifier = "==6.3.0" },
     { name = "ruff", specifier = "==0.17.8" },
 ]
+process = [{ name = "belaypin", specifier = "==0.1.2" }]
 test = [
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-asyncio", specifier = "==1.5.0" },
@@ -207,6 +213,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/43/65/318323f98dbee45d42dff61d8f047181bc6f2268a9068cfad035a46be5af/beautifulsoup4-4.15.0.tar.gz", hash = "sha256:288e3ca7d54b06f2ac191970bc275c1939cb46d450b255bf6718b04aa37ab4f7", size = 632571, upload-time = "2026-06-07T16:44:20.453Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/88/c6/92fcd42f1ba33e1184263f25bfabf3d27c383410470f169e4b8163bf9c17/beautifulsoup4-4.15.0-py3-none-any.whl", hash = "sha256:d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9", size = 109924, upload-time = "2026-06-07T16:44:21.566Z" },
+]
+
+[[package]]
+name = "belaypin"
+version = "0.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/2b/c4/35af96b367b6e6f5c4f23330220f80be7e3e70442101dd11154f6ea45bfd/belaypin-0.1.2.tar.gz", hash = "sha256:438fa53fee5df39eb79fa2d76e104c44a0ff506479747708edfff26c40d64332", size = 19640, upload-time = "2026-12-25T16:50:55.854Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4a/1e/7d89933f8299f55bfadc4401845c2631f27374e8d9024005a3d78d495e4e/belaypin-0.1.2-py3-none-any.whl", hash = "sha256:5801160bafab054be3bbb69fa4eae177d8c31e23f1c19dc477a1c9f8e7bcde45", size = 22923, upload-time = "2026-12-25T16:50:54.829Z" },
 ]
 
 [[package]]

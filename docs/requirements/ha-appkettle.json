@@ -1,0 +1,822 @@
+{
+  "source": {
+    "repository": "OleksiyAntonov/ha-appkettle",
+    "ref": "2fb88032a4fc1bbaeea0883f45f0329a21d1e0fbbd606c0835f4aaa208e51c22",
+    "path": "docs/requirements/requirements.json",
+    "sha256": "4797439a1f218d1154781bb57704846bd423b882a090aa3aad5589013c9a9cfa"
+  },
+  "manifest": {
+    "schema": 1,
+    "package": "ha-appkettle",
+    "needs": [
+      {
+        "id": "STK-001",
+        "need": "As a user I want to see the kettle's temperature, water volume and state in HA."
+      },
+      {
+        "id": "STK-002",
+        "need": "As a user I want to start and stop boiling from HA dashboards and automations."
+      },
+      {
+        "id": "STK-003",
+        "need": "As a user I want everything to work without cloud services or extra servers."
+      },
+      {
+        "id": "STK-004",
+        "need": "As a user I want the kettle to never heat unless I deliberately asked for it."
+      },
+      {
+        "id": "STK-005",
+        "need": "As the maintainer I want to publish the integration via HACS and keep it eligible for HA Core."
+      },
+      {
+        "id": "STK-006",
+        "need": "As the maintainer I want to be legally safe: clear license, no copied third-party code, no warranty."
+      },
+      {
+        "id": "STK-007",
+        "need": "As the maintainer I want every user to confirm network isolation and accept the risks of use before a kettle is added."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "FR-INT-001",
+        "document": "functional.md",
+        "requirement": "After the acknowledgement step (FR-INT-011) and the optional pick step (FR-INT-021), the integration shall be set up through a UI config flow (host as IPv4 address or DNS host name per FR-LIB-010, IMEI) that reports `invalid_host`, validates reachability and identity by reading the IMEI over TCP (FR-LIB-011, FR-INT-022), reports `cannot_connect`, `cannot_identify`, `wrong_device` or `unknown`, stores the normalised host name unresolved and aborts with `already_configured` for a known IMEI.",
+        "status": "Verified",
+        "sources": [
+          "STK-001",
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-002",
+        "document": "functional.md",
+        "requirement": "The integration shall allow changing the host of an existing entry at any time, whether the entry is loaded or not, and validate it like FR-INT-001. If the new address is unreachable, the form shall stay open with `cannot_connect`; it shall be saved only when the user also ticks the optional *Save even if unreachable* checkbox; `invalid_host`, `cannot_identify`, `wrong_device` and `unknown` shall not be saveable; a saved unreachable host is checked at the next connection (SR-013). Saving shall reload the entry.",
+        "status": "Verified",
+        "sources": [
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-003",
+        "document": "functional.md",
+        "requirement": "The integration shall publish pushed kettle status through a `DataUpdateCoordinator`, without periodic polling; startup, reconnection and explicit refresh shall establish/reuse the session and read status, API 33 device information and one discovery reply for the kettle name. The same discovery reply may supply a missing water level only when current status confirms seated position (temperature known), never a second fallback probe or a value when position is unknown/off-base. An unanswered status request on a session that still pushes status shall not count as a disconnection: API 33 and discovery shall still be read, and the next push publishes status.",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-004",
+        "document": "functional.md",
+        "requirement": "The integration shall provide sensors for temperature, target temperature, water volume, state and keep-warm remaining (diagnostic, disabled by default). While the temperature is unknown during a connected session (for example off the base or standby with unknown/off-base position), the temperature sensor shall stay unknown and expose the last valid temperature of that session and its reception time as attributes `last_temperature_c` and `last_reading`; a lost session discards them (SR-006). The state sensor shall report `off_base` while the library reports the kettle off its base (`on_base` false), including the standby the base reports about three minutes after removal, and shall expose the raw state code as attribute `state_code`, also in diagnostics, so that undocumented codes stay identifiable without guessing their meaning. In ready, known keep-warm time shall display zero; the `reported_minutes` attribute shall preserve the value reported by the kettle, including unknown; the `remaining_seconds` attribute shall expose the reported remaining seconds for a mm:ss countdown, with the same zero-in-ready rule (unknown with libraries that report minutes only).",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-005",
+        "document": "functional.md",
+        "requirement": "Live device entities shall become unavailable when the session is lost or status cannot be read, clear stale readings and recover on fresh status after automatic reconnect. Connected and local number settings shall stay available; command buttons including Stop shall be unavailable while disconnected.",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-006",
+        "document": "functional.md",
+        "requirement": "The integration shall provide config-entry diagnostics with host, IMEI and identifying fields redacted.",
+        "status": "Verified",
+        "sources": [
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-007",
+        "document": "functional.md",
+        "requirement": "The integration shall provide buttons for boil, stop, keep-warm start and standby. Boil shall be unavailable while the latest reported state is heating and reject a direct press with a translated error before connecting; the boil action is unaffected. Start keep-warm shall use the configured keep-warm duration and reject zero with a translated error before connecting. It shall be unavailable when the latest reported state is standby or temperature is unknown or below 60 °C and reject a direct invocation with a translated error before sending 4A; 60 °C shall be allowed outside standby. It shall translate the library's standby and temperature guard rejections if the status changes during the command. Stop shall cancel heating or active keep-warm. The former separate keep-warm stop entity shall be removed from the registry on setup. Commands shall be sent once per press, raise a translated error on failure and receive subsequent status by push, without a post-command refresh. Boil (button and action) shall be refused with a translated off-base error, without contacting the kettle, while the state sensor reports off base. A boil rejection with a protocol reply shall show the raw reply and localized advice to check kettle seating, water detection and that the water level is not above the MAX mark, without asserting an undocumented rejection reason. A user command may establish a disconnected session once, but shall not retry the command.",
+        "status": "Verified",
+        "sources": [
+          "STK-002",
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-008",
+        "document": "functional.md",
+        "requirement": "When the user starts setup, the integration shall discover kettles on the network and offer them for setup (FR-INT-021). Discovery without a user-started setup (DHCP or other automatic flows) is out of scope until OP-2 and OP-5 are resolved.",
+        "status": "Verified",
+        "sources": [
+          "STK-003"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-009",
+        "document": "functional.md",
+        "requirement": "Unloading/removing an entry or shutting down Home Assistant shall close its persistent session and cancel reader, reconnect timers and tasks. Late callbacks shall not publish or reconnect.",
+        "status": "Verified",
+        "sources": [
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-010",
+        "document": "functional.md",
+        "requirement": "An existing entry shall load even while the base is offline or unreadable, with Connected off and live device entities unavailable. A connection loss shall log one warning until fresh status arrives; unknown values shall not be invented or retained as live readings.",
+        "status": "Verified",
+        "sources": [
+          "STK-001",
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-011",
+        "document": "functional.md",
+        "requirement": "Every initial setup of a kettle shall start with an acknowledgement step in which the user confirms (a) that the kettle is in an isolated network without internet access, reachable only by the HA server, and (b) that they use the integration and kettle at their own risk. Future setup paths, including discovery (FR-INT-008), shall use the same step.",
+        "status": "Verified",
+        "sources": [
+          "STK-006",
+          "STK-007"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-012",
+        "document": "functional.md",
+        "requirement": "The flow shall continue to the connection step only when both acknowledgements are confirmed; otherwise it shall stay on the acknowledgement step and create no entry.",
+        "status": "Verified",
+        "sources": [
+          "STK-007"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-013",
+        "document": "functional.md",
+        "requirement": "Acknowledgements shall not be stored in the config entry; an existing entry implies that they were given. Reconfiguring an existing entry shall not ask for them again.",
+        "status": "Verified",
+        "sources": [
+          "STK-007"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-014",
+        "document": "functional.md",
+        "requirement": "The device registry shall retain its last known discovery firmware `sw_version`, updating it only when refresh discovery (FR-LIB-006) or verified name discovery (FR-LIB-019) reports a version. API 33's MCU version is distinct and shall not overwrite it. A non-empty verified discovery kettle name shall update the integration-provided device name at startup, refresh and after a confirmed name edit; an absent name shall retain the last known value, and HA's separate user override (`name_by_user`) shall remain untouched. This updates local HA metadata only and shall never write to the kettle. Failed information reads shall not make status entities unavailable. The MAC address shall stay empty until the kettle is known to report it (OP-7). Because Home Assistant has no device-ID field, the registry serial number shall show the configured IMEI, the kettle's device ID; the discovery `serialNumber` (`\"0\"`) shall not be used.",
+        "status": "Verified",
+        "sources": [
+          "STK-001",
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-015",
+        "document": "functional.md",
+        "requirement": "The integration shall provide diagnostic sensors for the IP address (enabled; for a DNS host the address of the current session, otherwise unknown), the Wi-Fi network name, MCU firmware version, nominal power in watts and TCP connection time in milliseconds (all disabled by default). The name, MCU version and nominal power shall use API 33 (FR-LIB-017), not the discovery probe; power is not a live measurement. Diagnostics shall redact the Wi-Fi name and identifying fields.",
+        "status": "Verified",
+        "sources": [
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-016",
+        "document": "functional.md",
+        "requirement": "The integration shall offer a recalibration wizard as the options flow of a loaded entry (otherwise abort `not_loaded`) whose kettle is not in a routed segment (otherwise abort `routed_segment`, FR-INT-028). It shall ask the user to confirm, one at a time and in this order, an empty kettle and 250, 500, 750, 1000, 1250, 1500 and 1700 ml (official maximum), read the raw level with one discovery probe per confirmation, repeat the point with `no_reading` (no reply, no level or needs re-seat), `off_base` or `not_increasing` (not above the previous point), store all eight points only after the last one (FR-INT-027) and reload the entry. Closing the wizard early shall keep the previous calibration. The options flow shall open with a menu offering Recalibrate, Reset (only when a calibration is stored) and the boil water limit steps (FR-INT-031).",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-017",
+        "document": "functional.md",
+        "requirement": "The water volume sensor shall convert the raw level of the current status push/read, otherwise (only when status confirms seated position and not in a routed segment, FR-INT-028) that of the same refresh's discovery reply already read for the name, with stored calibration (FR-LIB-008), including extrapolation above 1700 ml. Never reuse an earlier discovery level for a push or use discovery data when base position is unknown/off-base; report unknown without calibration, off base, with unknown position or while needing re-seat, and unavailable when disconnected. A newer push received during a request shall not be overwritten by older status. Invalid calibration shall be ignored with a warning. A raw water-level diagnostic sensor without unit shall be provided, disabled by default.",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-018",
+        "document": "functional.md",
+        "requirement": "The integration shall provide configuration numbers for the boil target temperature (40–100 °C, default 100) and keep-warm time (0–30 min, default 0), used by the boil button. They shall stay available while the kettle is unreachable, restore only values within range after a restart, and never send anything to the kettle when changed or restored.",
+        "status": "Verified",
+        "sources": [
+          "STK-002",
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-019",
+        "document": "functional.md",
+        "requirement": "The integration shall provide the action `appkettle.boil` with a config entry, a target temperature (40–100 °C) and an optional keep-warm time (0–30 min, default 0). Values outside the ranges shall be rejected before contacting the kettle; an unknown or unloaded entry shall raise a translated validation error.",
+        "status": "Verified",
+        "sources": [
+          "STK-002"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-020",
+        "document": "functional.md",
+        "requirement": "The integration shall expose an enabled diagnostic binary sensor named Connected with connectivity device class and IMEI-derived unique ID. It shall be on only after valid status on the current session, stay on off base, and remain available/off after disconnect, status-silence timeout or offline startup. This measures integration connectivity to the base, not proof of electrical power or the cause of an outage.",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-021",
+        "document": "functional.md",
+        "requirement": "During initial setup, after the acknowledgement step, the integration shall send one read-only discovery broadcast (SR-012), listen for 5 seconds and offer the kettles found, deduplicated by IMEI and without already configured IMEIs, as `IMEI (IP)`. Selecting one shall prefill host and IMEI in the connection step, where both remain editable; an empty selection shall leave them empty for manual entry. When nothing is found, the flow shall continue directly to the connection step.",
+        "status": "Verified",
+        "sources": [
+          "STK-003",
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-022",
+        "document": "functional.md",
+        "requirement": "The IMEI shall be the immutable identity of an entry: reconfiguration shall offer only the host. When the host is validated, the IMEI reported by the device over TCP (FR-LIB-011) shall be compared, also across routed network segments; a different IMEI shall be rejected with `wrong_device` and a device that reports none with `cannot_identify`. While the entry's session is connected to the given host, its reported IMEI shall be used instead of a second connection.",
+        "status": "Verified",
+        "sources": [
+          "STK-004",
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-023",
+        "document": "functional.md",
+        "requirement": "The integration shall provide a diagnostic Reconnect button that is available only while disconnected (unavailable while Connected is on). Pressing it shall cancel the pending backoff and connect at once using the read-only refresh sequence (SR-012), without replaying commands; it shall raise a translated error if the kettle cannot be reached, after which automatic retries continue.",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-024",
+        "document": "functional.md",
+        "requirement": "The integration shall log each received kettle status that differs from the previous one on the current session at debug level (logger `custom_components.appkettle`), with the decoded state, raw state code, temperature, target temperature, raw water level and keep-warm remaining minutes; unchanged repeats, including changes only in the keep-warm remaining seconds, shall not be logged, and unknown values shall be logged as `None`.",
+        "status": "Verified",
+        "sources": [
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-025",
+        "document": "functional.md",
+        "requirement": "The integration shall offer a local Protocol logging diagnostic switch, disabled in the entity registry and off by default. An explicit opt-in shall persist across HA restarts without changing calibration or kettle traffic, and shall record FR-LIB-018 events in schema-versioned JSONL with a new capture ID per start, library version, initial connectivity, status timeout and heartbeat-disabled metadata. Files shall live under `appkettle_diagnostics/<entry-id>/protocol.jsonl` in the HA config directory, rotate at 5 MiB with four backups and be written/flushed off the event loop through a bounded 2048-event queue. Disabling or unloading shall detach the queue, drain pending events and close the file; unload shall preserve the user's opt-in for a subsequent restart. The switch shall remain available while disconnected. File failures shall stop logging, expose an error and be logged; enabling failures shall raise a translated error without disabling the kettle integration. Host, IMEI, SSID, raw frames and response content shall not be recorded. An owner 3–4 day baseline (enable, then disable and share all retained files) is a post-release support activity, not a release criterion; recording alone shall not claim to prove heartbeat benefit or guarantee retention of the full window.",
+        "status": "Verified",
+        "sources": [
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-026",
+        "document": "functional.md",
+        "requirement": "The integration shall expose an enabled configuration text entity Kettle name, with an immutable IMEI-derived unique ID and literal `KettleInfo.name` value. It shall read the name once at startup/reconnection/explicit refresh without periodic polling or restoration, and be unavailable when disconnected or the name is unreadable; in a routed segment it shall show the stored last verified name and refuse edits instead (FR-INT-028). Each explicit edit shall validate 1–32 UTF-8 bytes of printable text without edge whitespace before any connection, then call `async_set_name` once; only its verified result shall update the value. Errors shall be translated, uncertain name state cleared and recoverable by explicit read-only refresh; writes shall never be retried or restored. A verified non-empty name shall also synchronize the integration-provided HA device name; absent names retain the last known value and `name_by_user`, config-entry title, IMEI and entity identities shall remain unchanged. This registry update shall not send a kettle command. Name payloads shall stay out of protocol diagnostics.",
+        "status": "Verified",
+        "sources": [
+          "STK-001",
+          "STK-002",
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-027",
+        "document": "functional.md",
+        "requirement": "The integration shall store the water-level calibration per kettle in the Home Assistant storage file `.storage/appkettle_<IMEI>` (characters other than letters, digits and `-` replaced by `_`), not in the config entry, with the IMEI, the points and the UTC save time. The file shall be loaded at entry setup, ignored with a warning when it belongs to another IMEI or is invalid, survive entry removal so that a re-added kettle with the same IMEI reuses it, and be deleted only by a confirmed Reset in the options flow, which reloads a loaded entry and sends no kettle command. Calibration kept in earlier unpublished development options shall not be migrated.",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-028",
+        "document": "functional.md",
+        "requirement": "The integration shall classify the kettle's network segment after each connection by comparing the IPv4 address of the current TCP session with the IPv4 subnets of all HA network adapters: `local` when one contains it, `routed` otherwise, unknown when either is unknown (then nothing is blocked). It shall expose this as an enabled diagnostic enum sensor Network segment. While `routed`, it shall send no discovery probe (no name read, no discovery firmware, no missing-level fallback), show the last verified kettle name, persisted in the config entry (or, for older entries, the HA device name) with attribute `cached: true`, refuse a name edit with a translated error before any I/O, and abort Recalibrate with `routed_segment` while Reset remains available. TCP status, commands, Connected and the stored calibration shall be unaffected. A UDP broadcast relay does not change the classification.",
+        "status": "Verified",
+        "sources": [
+          "STK-001",
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-029",
+        "document": "functional.md",
+        "requirement": "The integration shall expose an enabled estimated heating time sensor with a rounded-up minute state and an `estimated_seconds` attribute rounded up to seconds. Recalculate both on each kettle status update using calibrated water volume, measured temperature, kettle-reported target, nominal heater power and 4.186 J/(ml °C). The estimate shall be unknown outside heating, for missing or invalid readings, volume outside 1–2500 ml (readings above the 1700 ml calibration point use the extrapolated volume, FR-INT-017), or temperature at/above target, and unavailable on disconnection. A local configuration number in watts, 0–10000, restored across restarts, shall override reported rated power when positive; zero selects the reported power, or unknown if it is missing. Changing the setting recalculates without sending commands. The estimate excludes heat loss and is not a device countdown.",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-030",
+        "document": "functional.md",
+        "requirement": "The integration shall expose an enabled binary sensor named On base with an IMEI-derived unique ID, on while the kettle is seated, off while it is lifted and unknown while the position is not established; it shall be unavailable while disconnected. The last on/off state shall be restored after a restart, regardless of its age, only to seed the library's position (FR-LIB-004); unavailable or unknown states shall not be used. Temperature and volume readings shall never be restored; they come from the next status. After a reconnection the library keeps the position (FR-LIB-004).",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "FR-INT-031",
+        "document": "functional.md",
+        "requirement": "The integration shall offer a boil water limit: an enabled configuration switch Max safe water level for boil enabled (on by default, last state restored, a local setting that never sends kettle traffic) and a measured limit. The options flow shall offer Measure boil water limit for a loaded entry (otherwise abort `not_loaded`), separate from the calibration: after confirmation it shall wait up to 20 seconds for a settled raw level from pushed status only, without kettle traffic, store it per kettle in `.storage/appkettle_<IMEI>_boil_limit` (IMEI, `level_raw`, UTC save time; kept when the entry is removed) and apply it without reloading the entry, or show `not_connected`, `off_base` or `not_settled` and keep the previous limit. When a limit is stored, Reset boil water limit shall delete it after confirmation, leaving the calibration. Until a limit is measured the limit shall be inactive. An enabled diagnostic sensor Boil water limit shall show the stored raw level (unknown while not measured) with attribute `volume_ml` (calibrated volume or null). The settled level shall be the median of raw readings covering at least 5 seconds whose spread is at most 20; it shall stay until a new settled window, a reading more than 20 away from it, or an unknown level (off base, re-seat, disconnected). The level shall count as above the limit only when it exceeds the measured level by more than 20 (reading noise). An enabled binary sensor Water above boil limit (problem device class) shall be on while the limit is enabled, measured and exceeded, off while it is not exceeded, disabled or not measured, and unknown while the level is not settled; it shall expose `limit_raw`, `limit_ml`, `stable_level_raw`, `stable_volume_ml`, `limit_enabled` and `after_placement`, which is false until the kettle has been seen off base or needing a re-seat since the integration started, so a level retained across a restart or reload is not reported as a new placement.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "UI-001",
+        "document": "ui.md",
+        "requirement": "Both acknowledgements shall be presented as checkboxes that are unticked whenever the step opens; they shall never be pre-ticked or carried over from an earlier flow.",
+        "status": "Verified",
+        "sources": [
+          "STK-007"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "UI-002",
+        "document": "ui.md",
+        "requirement": "Each checkbox shall show a short label and the full statement as its description. The step description shall explain that the kettle has no authentication or encryption and receives no security updates.",
+        "status": "Verified",
+        "sources": [
+          "STK-007"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "UI-003",
+        "document": "ui.md",
+        "requirement": "Submitting the step with an unticked checkbox shall show the error \"Confirm both statements to continue.\" and keep the choices already made.",
+        "status": "Verified",
+        "sources": [
+          "STK-007"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "UI-004",
+        "document": "ui.md",
+        "requirement": "The acknowledgement step shall be the first step of the initial setup, before host and IMEI are requested.",
+        "status": "Verified",
+        "sources": [
+          "STK-007"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "UI-005",
+        "document": "ui.md",
+        "requirement": "All texts of the setup and recalibration steps shall come from `strings.json` and the translation files; no user-facing text shall be hard-coded.",
+        "status": "Verified",
+        "sources": [
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "UI-006",
+        "document": "ui.md",
+        "requirement": "The recalibration wizard shall first explain the procedure (cold water, exact amounts, kettle on its base, still water, no boiling, closing keeps the previous calibration), then show one step per point titled \"Point N of 8\" with the volume to fill in total, confirmed with a single submit button. An error shall keep the same point. With a stored calibration the flow shall first show a menu (Recalibrate, Reset calibration); Reset shall explain that the stored calibration is deleted and require a confirmation.",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "UI-007",
+        "document": "ui.md",
+        "requirement": "Commands shall be offered as separate buttons with translated names (Boil, Stop, Start keeping warm, Standby); the boil settings shall be configuration sliders on the device page. Start keeping warm shall use the configured keep-warm duration. The `appkettle.boil` action shall describe its fields with ranges and tell the user to use it only with water in the kettle and under supervision. Command failures shall be shown as translated errors.",
+        "status": "Verified",
+        "sources": [
+          "STK-002",
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "UI-008",
+        "document": "ui.md",
+        "requirement": "The keep-warm duration setting and the keep-warm time remaining sensor shall report minutes (`min`) without the duration device class, so that Home Assistant shows the value and unit separated by a space (for example \"0 min\") instead of a narrow duration such as \"0min\" or \"0m\".",
+        "status": "Verified",
+        "sources": [
+          "STK-005"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-001",
+        "document": "safety.md",
+        "requirement": "The integration shall never start heating except as the direct result of a user or user-authored automation action; it shall not resume, restore or repeat heating after restarts, reconnects or reloads.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-002",
+        "document": "safety.md",
+        "requirement": "The system shall use only the library's fail-closed supported communication profile (FR-LIB-012, FR-LIB-020); apart from the explicit literal-name API 45 (FR-LIB-019, FR-INT-026), Wi-Fi scanning/provisioning/network joining, smart-config, schedule control, heartbeat, deprecated keep-warm APIs, firmware status/update and other configuration APIs shall never be sent. API 35/47 are prohibited, and APIs 46/3F/52/53/3E are explicitly avoided.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-003",
+        "document": "safety.md",
+        "requirement": "A stop command shall be accepted by the library regardless of the known kettle state, including unknown state. The integration shall offer it, like every command, only while connected; while disconnected the Reconnect button (FR-INT-023) restores the session.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-004",
+        "document": "safety.md",
+        "requirement": "Non-idempotent commands shall not be retried automatically; a failed command shall be reported to the user. The only exception is the library's single wake (41) and resend of boil (39) after the kettle explicitly rejected 39 (FR-LIB-005); a rejection means the boil was not executed, and timeouts are never retried.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-005",
+        "document": "safety.md",
+        "requirement": "The library shall use at most one TCP connection per client, serialise requests and use a single reader for pushed status and API-matched replies. An explicitly connected client shall keep the session until disconnect, failure or unload; standalone exchanges shall close it afterwards. The user shall be told to disable the integration before using another controller.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-006",
+        "document": "safety.md",
+        "requirement": "Unknown or undecodable values shall be reported as unknown or unavailable, never as a guessed default value.",
+        "status": "Verified",
+        "sources": [
+          "STK-001"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-007",
+        "document": "safety.md",
+        "requirement": "Only an explicit user or user-authored automation edit of the literal kettle name shall change that setting (FR-INT-026); the integration shall not change joined Wi-Fi, credentials, firmware or other device configuration. Wi-Fi setup or adding a kettle to a network, schedule commands (time synchronization is unconfirmed), heartbeat, deprecated commands and firmware-update status are outside scope. Synchronizing the verified name to HA's local device registry is metadata-only and shall not issue a kettle command.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-008",
+        "document": "safety.md",
+        "requirement": "Target temperatures and keep-warm durations shall be validated against the device's supported ranges before sending.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-009",
+        "document": "safety.md",
+        "requirement": "Automated tests shall never contact a real kettle; manual tests against a real kettle require explicit approval by the owner.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-010",
+        "document": "safety.md",
+        "requirement": "The integration shall not contact the kettle (no TCP connection, no discovery probe) before both acknowledgements are confirmed.",
+        "status": "Verified",
+        "sources": [
+          "STK-004",
+          "STK-007"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-011",
+        "document": "safety.md",
+        "requirement": "The integration shall not claim that the acknowledgement checks network isolation or makes the kettle secure. The acknowledgement is an organisational measure; the residual risk is documented in `README.md` and `SECURITY.md`.",
+        "status": "Verified",
+        "sources": [
+          "STK-007"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-012",
+        "document": "safety.md",
+        "requirement": "Automatic traffic shall use one persistent TCP session: `KeepConnect` at connection, one Across API 36 request and one API 33 request at connection/explicit refresh, with one discovery probe for the name, reused for an eligible missing water level, and none while the kettle is in a routed segment (FR-INT-028); no periodic polling or post-command refresh. The sole post-write read-back exception is one discovery probe after an explicit API 45 name edit and one-second settling interval (FR-LIB-019). An explicit boil or standalone keep-warm request may additionally read status before the command in the same session (FR-LIB-005). A session shall expire after 45 seconds without valid API 36 status; reconnect attempts shall back off 5, 10, 20, 40, then 60 seconds, reset only by valid status, and never replay commands. Recalibration shall send one probe per confirmed point; setup shall send at most one discovery broadcast per user flow (pick step) and one `KeepConnect` identity read per host validation (none while the entry's session to that host is connected); heating commands are sent only per SR-001. The manual capture helper shall send nothing but the probe; the manual session helper shall send only `KeepConnect` and at most one Across API 36 request.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-013",
+        "document": "safety.md",
+        "requirement": "The library and integration shall never send an Across request to a device whose reported IMEI differs from the configured one or that reports none (FR-LIB-011). Such a device shall keep the entry disconnected with entities unavailable, be logged once per episode with a hint to Reconfigure, and be retried only with the SR-012 backoff.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-014",
+        "document": "safety.md",
+        "requirement": "The user documentation shall require isolating the kettle from the internet and other clients, allowing only the local access and network services needed for operation, and shall explain how to check the firewall policy. It shall distinguish this user-managed mitigation from the integration's local-only traffic and state that setup does not verify or enforce isolation.",
+        "status": "Verified",
+        "sources": [
+          "STK-004",
+          "STK-007"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "SR-015",
+        "document": "safety.md",
+        "requirement": "While the boil water limit is enabled and measured (FR-INT-031), the integration shall refuse a boil with a target of 100 °C from the Boil button and the `appkettle.boil` action before any kettle traffic, with a translated error naming the level and the limit (in ml when calibrated), while the settled level exceeds the limit by more than the reading tolerance; and, fail-safe, with a translated error explaining how to proceed while the level is unknown or not yet settled. Lower targets, Stop, Start keeping warm and Standby shall not be affected. The Boil button shall be unavailable while the configured target is 100 °C and the settled level exceeds the limit. The limit shall only be bypassed by turning the switch off or resetting the measured limit. The documentation shall state that the kettle's own button and the vendor app are not blocked.",
+        "status": "Verified",
+        "sources": [
+          "STK-004"
+        ],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-CMP-001",
+        "document": "non-functional.md",
+        "requirement": "Support Home Assistant 2026.3.0 (the minimum declared in `hacs.json`) and newer, on Python 3.14.2+. CI shall test the latest locked release, the oldest supported minor release and the last release before the built-in Marketplace (2026.10).",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-CMP-002",
+        "document": "non-functional.md",
+        "requirement": "Follow HA Core development rules and track the integration quality scale in `quality_scale.yaml`.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-CMP-003",
+        "document": "non-functional.md",
+        "requirement": "Pass hassfest and HACS validation.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-CMP-004",
+        "document": "non-functional.md",
+        "requirement": "Be installable from the same catalog entry through the built-in Marketplace (HA 2026.11+) and HACS (older releases); `manifest.json` shall declare `categories` and `connectivity`, and a brand icon shall be shipped in `custom_components/appkettle/brand/`.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-CMP-005",
+        "document": "non-functional.md",
+        "requirement": "`make dev-bundle` shall build locally a test-only integration bundle that embeds the installed library as a subpackage (without its requirements manifest), uses relative imports for it, declares no `requirements` and has the integration version with the build suffix `+dev`, so that it installs by copying into the Home Assistant configuration, also with an unreleased library, and is distinguishable from a release; the source tree shall stay unchanged and the bundle shall not be released.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-DOC-001",
+        "document": "non-functional.md",
+        "requirement": "The README shall summarize the integration and link to the published user guide covering installation, configuration, entities, data updates, limitations, troubleshooting and removal.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-DOC-002",
+        "document": "non-functional.md",
+        "requirement": "The documentation site shall contain the user guide, requirements and design without duplicating the library API documentation. The build shall treat warnings as errors. Only the manually dispatched Release workflow shall publish the site to GitHub Pages, from the same tag on `main` as the integration ZIP, showing that tag's version.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-DOC-003",
+        "document": "non-functional.md",
+        "requirement": "A traceability matrix (stakeholder need → requirement → owner → design element → verification, with a status summary) shall be generated from the requirement documents and the requirements manifest of the installed library; generation shall fail on missing/invalid ownership, untraced requirements, unknown or unrefined stakeholder needs, unknown library requirement references and an invalid manifest, and CI shall fail when the committed matrix is stale. The stakeholder needs and integration requirements shall be exported as the requirements manifest `docs/requirements/requirements.json` for companion repositories, and CI shall fail when it is stale.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-DOC-004",
+        "document": "non-functional.md",
+        "requirement": "The user guide shall document the network requirements: every port with protocol and direction (TCP 6002 HA → kettle with return traffic; UDP 15103 probe with broadcast reply in the kettle's subnet), which functions work across routed segments and which need the same segment or a broadcast relay, the Network segment states and the behaviour of each, and a procedure for moving the kettle to another segment without opening traffic from the kettle's segment or to the internet.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-I18N-001",
+        "document": "non-functional.md",
+        "requirement": "From the first release, English and German translations shall cover every key in `strings.json` with non-empty text.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-I18N-002",
+        "document": "non-functional.md",
+        "requirement": "German texts shall use the informal \"du\" form and the terminology of the German HA user interface; both languages shall state the same meaning.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-LEG-001",
+        "document": "legal.md",
+        "requirement": "All files shall be licensed Apache-2.0 with SPDX headers naming Oleksiy Antonov (REUSE compliant).",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-LEG-002",
+        "document": "legal.md",
+        "requirement": "No code shall be copied from unlicensed or incompatibly licensed projects; protocol facts are re-implemented with their sources recorded.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-LEG-003",
+        "document": "legal.md",
+        "requirement": "Documentation shall state non-affiliation with the device maker and the \"AS IS\" warranty disclaimer.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-LEG-004",
+        "document": "legal.md",
+        "requirement": "Runtime dependencies shall have OSI licenses compatible with Apache-2.0.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-LEG-005",
+        "document": "legal.md",
+        "requirement": "The risk acknowledgement shall match the Apache-2.0 disclaimer (sections 7 and 8), limit liability only \"to the extent permitted by applicable law\" and not replace the license. Changes to its wording require maintainer review.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-MNT-001",
+        "document": "non-functional.md",
+        "requirement": "Code shall pass ruff, strict mypy and REUSE lint in CI.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-MNT-002",
+        "document": "non-functional.md",
+        "requirement": "Test coverage shall be at least 95 %.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-MNT-003",
+        "document": "non-functional.md",
+        "requirement": "All device I/O shall live in the separate `aioappkettle` library, maintained and released in its own repository; the integration shall contain no protocol code.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-MNT-004",
+        "document": "non-functional.md",
+        "requirement": "The integration shall have its own `MAJOR.MINOR.PATCH` version and changelog, independent of the library's; the manifest shall pin the exact library version, checks shall fail when the pin differs from the installed library, and make targets shall bump the integration version, release its changelog section and update the pin without committing or tagging ([Versioning](../versioning.md)).",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-PERF-001",
+        "document": "non-functional.md",
+        "requirement": "Status shall arrive by push over one persistent session, with no periodic status polling. Reconnect attempts shall use bounded 5–60-second backoff (SR-012).",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-REL-001",
+        "document": "non-functional.md",
+        "requirement": "The integration shall recover from kettle power cycles and network outages without user action.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-SEC-001",
+        "document": "security.md",
+        "requirement": "The system shall use the configured kettle destination without automatically contacting a built-in cloud endpoint (FR-LIB-013). It shall not claim to validate local scope, control the kettle's own traffic or enforce isolation. Configured DNS names use the host's resolver.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-SEC-002",
+        "document": "security.md",
+        "requirement": "Diagnostics and logs shall not expose the IMEI, host address, Wi-Fi network name or router details.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-SEC-003",
+        "document": "security.md",
+        "requirement": "The repository shall contain no real device identifiers, addresses, captures or secrets.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-SEC-004",
+        "document": "security.md",
+        "requirement": "`SECURITY.md` of the integration and the library shall state the support period: only the latest release receives fixes while the project is maintained, without a fixed end date.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-SEC-005",
+        "document": "security.md",
+        "requirement": "The user guide shall state which data the integration processes, where it is stored, that it is sent only to the kettle, which sensors the kettle has, and how to delete the data.",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      },
+      {
+        "id": "NFR-SEC-006",
+        "document": "security.md",
+        "requirement": "The user guide shall describe how users can check the network isolation they confirm during setup (allowed host and ports, no internet access, discovery scope).",
+        "status": "Verified",
+        "sources": [],
+        "owner": "Integration"
+      }
+    ]
+  }
+}

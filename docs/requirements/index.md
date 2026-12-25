@@ -54,12 +54,16 @@ copied here.
 - Every requirement in this repository belongs to the library; source
   tables and the generated Markdown matrix omit the redundant Owner column.
   The packaged JSON manifest retains `owner: Library` for consumers.
-- The `Source` column cites system stakeholder needs (`STK-*`); they
-  are not validated against a local document.
+- The `Source` column cites system stakeholder needs (`STK-*`). They are
+  validated against `ha-appkettle.json`, a committed snapshot of the system
+  repository's requirements manifest at a pinned `ref` in `pyproject.toml`.
+  To take over changed needs, update `ref` and run `uv run belaypin pull`
+  and `make traceability`.
 - System safety requirements constrain the library; the
   [safety constraints](safety-constraints.md) map them to library mechanisms
   without creating new IDs.
-- `make traceability` also writes `src/aioappkettle/requirements.json`.
+- `make traceability` (`belaypin trace`) also writes
+  `src/aioappkettle/requirements.json`.
   The manifest ships in the package; the system repository reads it to show
   library requirements and their stakeholder coverage in its own matrix.
 
