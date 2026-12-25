@@ -56,8 +56,9 @@ raises `AppKettleCommandRejectedError` before sending wake (API 41) or boil
 (API 39). If the kettle is seated but reports only standby, reseat it and
 wait for status to confirm the position before requesting boil again.
 
-If a push completes a recovery probe or an explicit status read, or an
-explicit read times out, the next operation that requests API 36
+If a push with another serial completes a recovery probe or an explicit
+status read, or an explicit read times out, and no frame with the request
+serial has arrived since, the next operation that requests API 36
 (`async_get_status`, `async_boil`, or `async_keep_warm_start`) opens a new
 connection before reading status.
 This keeps a late reply from satisfying the new request. A successful replacement

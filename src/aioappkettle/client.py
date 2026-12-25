@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 import logging
+import re
 import time
 from typing import NamedTuple, Self
 
@@ -31,6 +32,7 @@ from .across import (
 )
 from .const import (
     APP_CMD_ACROSS,
+    DEFAULT_HANDSHAKE_TIMEOUT,
     DEFAULT_PORT,
     DEFAULT_TIMEOUT,
     FRAME_SUFFIX,
@@ -61,6 +63,10 @@ _HEATING_APIS = frozenset({Api.KETTLE_ON, Api.START_BOIL, Api.START_KEEP_WARM})
 _LOGGER = logging.getLogger(__name__)
 DEFAULT_PUSH_TIMEOUT = 45.0
 _NAME_READ_BACK_DELAY = 1.0
+# Head, length, reserved bytes, serial and API precede content that may hold
+# the SSID or name; stuffing only lengthens the hex, so this prefix stays clear.
+_ACROSS_HEADER_HEX_CHARS = 30
+_HEX_TEXT = re.compile(r"[0-9A-Fa-f]*")
 
 
 def validate_kettle_name(name: str) -> bytes:
@@ -138,9 +144,28 @@ class _Session:
         # Newest status received on this session, decoded once per frame in
         # receive order (FR-LIB-004).
         self.latest_status: KettleStatus | None = None
-        # A timed-out or uncorrelated pushed status read can leave a late reply.
-        self._status_reply_pending = False
+        # Serials of API 36 requests that may still receive a late reply: a
+        # timed-out read or one completed by a push with another serial.
+        self._pending_status_serials: set[int] = set()
         self._status_reply_conflicts = False
+
+    @property
+    def _status_reply_pending(self) -> bool:
+        return bool(self._pending_status_serials)
+
+    def _expect_late_status_reply(self, serial: int) -> None:
+        self._pending_status_serials.add(serial)
+
+    def _settle_late_status_reply(self, reply: AcrossReply, *, push_envelope: bool) -> None:
+        """Clear a possible late status reply once its request serial arrives (FR-LIB-009)."""
+        if reply.serial in self._pending_status_serials:
+            self._pending_status_serials.discard(reply.serial)
+            self._record_protocol(
+                "late_status_reply",
+                serial=reply.serial,
+                push_envelope=push_envelope,
+                status_reply_pending=self._status_reply_pending,
+            )
 
     def _check_identity(self, imei: object) -> None:
         """Remember the IMEI the kettle reports and reject another kettle (FR-LIB-011)."""
@@ -175,7 +200,8 @@ class _Session:
             payload = decode_frame(frame)
         except AppKettleProtocolError:
             if frame != KEEP_CONNECT:
-                self._record_protocol("malformed_frame", layer="outer")
+                # The outer frame can carry the IMEI; record its size only.
+                self._record_protocol("malformed_frame", layer="outer", frame_bytes=len(frame))
             _LOGGER.debug("Ignoring malformed kettle frame", exc_info=True)
             return None
         imei = payload.get("imei")
@@ -185,8 +211,16 @@ class _Session:
             return None
         try:
             reply = parse_across(data3)
-        except AppKettleProtocolError:
-            self._record_protocol("malformed_frame", layer="across")
+        except AppKettleProtocolError as err:
+            header = data3[:_ACROSS_HEADER_HEX_CHARS]
+            self._record_protocol(
+                "malformed_frame",
+                layer="across",
+                reason=str(err),
+                across_chars=len(data3),
+                # Non-hexadecimal text is not Across data and is never copied.
+                across_header_hex=header if _HEX_TEXT.fullmatch(header) else None,
+            )
             _LOGGER.debug("Ignoring malformed kettle frame", exc_info=True)
             return None
         push_envelope = payload.get("wifi_cmd") == "62" and "app_cmd" not in payload
@@ -218,7 +252,9 @@ class _Session:
                     self._status_reply_conflicts = self._conflicts_with_heating_status(
                         reply.content
                     )
+                self._settle_late_status_reply(reply, push_envelope=False)
                 return None
+            self._settle_late_status_reply(reply, push_envelope=push_envelope)
             status_length = self._record_unexpected_status_length(reply.content)
             discard_status = status_length > STATUS_CONTENT_LENGTH
             if not discard_status:
@@ -355,7 +391,7 @@ class _Session:
             if reply.api != api.value or (api is Api.SET_NAME and reply.serial != serial):
                 continue
             if api is Api.GET_STATUS and is_push and reply.serial != serial:
-                self._status_reply_pending = True
+                self._expect_late_status_reply(serial)
             if api is not Api.GET_STATUS and not reply.accepted:
                 self._record_protocol("request_rejected", api=api.value)
                 rejection = AppKettleCommandRejectedError(
@@ -435,7 +471,7 @@ class _PushSession(_Session):
         waiter = self._waiter
         if waiter is not None and waiter.api is Api.GET_STATUS and waiter.cancellation_requested():
             # A cancelled drain may leave the reply future pending until sender cleanup.
-            self._status_reply_pending = True
+            self._expect_late_status_reply(waiter.serial)
         return super()._process_frame(frame)
 
     async def _async_listen(self) -> None:
@@ -467,7 +503,7 @@ class _PushSession(_Session):
                     and not waiter.future.done()
                 ):
                     if waiter.api is Api.GET_STATUS and is_push and reply.serial != waiter.serial:
-                        self._status_reply_pending = True
+                        self._expect_late_status_reply(waiter.serial)
                     await self._deliver_waiter_reply(reply, status, waiter.future)
         except TimeoutError:
             self._record_protocol("status_timeout", timeout_s=self._client.push_timeout)
@@ -521,7 +557,7 @@ class _PushSession(_Session):
             if status is None:
                 continue
             if is_push and reply.serial != serial:
-                self._status_reply_pending = True
+                self._expect_late_status_reply(serial)
             if not is_push:
                 self._set_push_deadline()
             self._publish_status(status, is_push=is_push)
@@ -643,7 +679,7 @@ class _PushSession(_Session):
             else:
                 future.cancel()
                 if api is Api.GET_STATUS:
-                    self._status_reply_pending = True
+                    self._expect_late_status_reply(serial)
                 else:
                     self.unanswered.add(api.value)
             self._waiter = None
@@ -660,6 +696,7 @@ class AppKettleClient:
         port: int = DEFAULT_PORT,
         timeout: float = DEFAULT_TIMEOUT,
         push_timeout: float = DEFAULT_PUSH_TIMEOUT,
+        handshake_timeout: float = DEFAULT_HANDSHAKE_TIMEOUT,
         on_base: bool | None = None,
     ) -> None:
         """Initialise the client without opening a connection.
@@ -668,6 +705,8 @@ class AppKettleClient:
         until a status establishes it (FR-LIB-004). Only pass a position the
         caller confirmed shortly before, for example across a restart that is
         shorter than the base's standby delay; ``None`` keeps it unknown.
+        ``handshake_timeout`` bounds opening a persistent session until its
+        first frame; standalone exchanges use ``timeout`` (FR-LIB-002).
         """
         if not imei:
             raise ValueError("imei must not be empty")
@@ -676,6 +715,7 @@ class AppKettleClient:
         self.port = port
         self.timeout = timeout
         self.push_timeout = push_timeout
+        self.handshake_timeout = handshake_timeout
         self._lock = asyncio.Lock()
         self._serial = 0
         self._push_session: _PushSession | None = None
@@ -777,9 +817,9 @@ class AppKettleClient:
         """Replace the persistent session with a new one; the lock must be held."""
         await self._async_close_push()
         self._protocol_session += 1
-        self._record_protocol("connection_attempt")
+        self._record_protocol("connection_attempt", handshake_timeout_s=self.handshake_timeout)
         try:
-            async with asyncio.timeout(self.timeout):
+            async with asyncio.timeout(self.handshake_timeout):
                 started = time.monotonic()
                 reader, writer = await asyncio.open_connection(self.host, self.port)
                 self._connection_time = time.monotonic() - started

@@ -559,3 +559,33 @@ integration, which pins `aioappkettle` 0.4.1. This records deployment only;
 no post-install behavior checks or new protocol capture were reported. The
 overlong API 36 regression remains verified by the loopback test, not by a
 live recurrence.
+
+## Released-version journal
+
+The owner captured the protocol journal of the released 0.4.1 library from
+2026-12-21 23:44 to 2026-12-25 17:12 UTC: seven captures, 77,428 events, push
+timeout 45 s, no heartbeat. The kettle was operated by hand.
+
+- **FR-LIB-004:** All 38,046 status frames had 11 bytes of API 36 content; no
+  `malformed_status_length` was recorded. Off-base status occurred only when
+  the kettle was lifted. Standby after lifting retained the last confirmed
+  position as designed.
+- **FR-LIB-005:** Both wake (41) and boil (39) requests were acknowledged.
+  Ten heating cycles began from ready without a request, consistent with the
+  kettle's own button.
+- **FR-LIB-009, FR-LIB-018:** Push intervals had a median of 8 s, a p99 of
+  24 s and a maximum of 54 s; 39 exceeded the 45 s deadline. All 38 completed
+  probes reported `push_resumed`. 28 probes timed out and were replaced by a
+  new session. Of 74 session failures, 42 followed `status_probe_skipped`
+  with `status_reply_pending: true`; 37 of those came after a probe answered
+  first by a push with another serial. In 38 of 39 such cases the request
+  serial arrived later in a push envelope (OP-15). The library now clears the
+  possible late reply when that serial arrives; this is verified by a
+  loopback test, not yet on the kettle.
+- **FR-LIB-002:** 23 handshakes failed exactly at the 10 s timeout, while 19
+  succeeded after 8–10 s. Persistent sessions now use a separate 20 s
+  handshake timeout; its effect on the kettle is not yet verified.
+- **FR-LIB-018:** One Across-layer `malformed_frame` occurred while the kettle
+  was set on its base. The event carried no size or header, so its cause is
+  unknown. The journal now records the frame size and, for the Across layer,
+  the parser reason and header bytes without content.

@@ -13,6 +13,15 @@ The format follows
 
 ## [Unreleased]
 
+- Clear a possible late API 36 reply when a frame with the outstanding
+  request serial arrives, so the silence probe is no longer skipped for the
+  rest of the session after a push answered the status request.
+- `AppKettleClient(handshake_timeout=20.0)` bounds opening a persistent
+  session separately from the 10-second request timeout.
+- The protocol journal records `late_status_reply`, the handshake timeout of
+  each connection attempt and the size, parser reason and Across header of
+  malformed frames.
+
 ## [0.4.1] - 2026-12-21
 
 - Strip API 36 acknowledgement bytes before validating status length; ignore

@@ -63,10 +63,13 @@ timeout. A valid status not identified as a push keeps the session for one
 additional 45-second push grace period. Only the observed push envelope
 (`wifi_cmd` `62` without `app_cmd`) can reset the silence deadline; serials
 and explicit status replies cannot. Even after a push, a possible late
-API 36 reply prevents another probe on the same connection. A failed probe or
-expired grace period closes the session. The library never automatically
-replays a command. The default timeout for an exchange is 10 seconds;
-timeouts are configurable. These are
+API 36 reply prevents another probe on the same connection until an
+API 36 frame carrying the outstanding request serial arrives. A failed
+probe or expired grace period closes the session. The library never
+automatically replays a command. The default timeout for an exchange is
+10 seconds; opening a persistent session until the first Across frame allows
+20 seconds, because the owner's kettle often answered `KeepConnect` only after
+8–10 seconds. Both timeouts are configurable. These are
 **profile** choices, not established device limits.
 
 UDP discovery, including the rename read-back, does not suppress recovery

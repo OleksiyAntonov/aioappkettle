@@ -415,6 +415,74 @@ def _scripted_kettle(
     return handler
 
 
+async def test_persistent_handshake_uses_handshake_timeout(serve: Any) -> None:
+    """FR-LIB-002, FR-LIB-018: a slow first frame fits the separate handshake timeout."""
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"&&")
+        await asyncio.sleep(0.15)
+        writer.write(across_frame("A4", b"\x00"))
+        await writer.drain()
+        with suppress(asyncio.IncompleteReadError):
+            await reader.readuntil(b"&&")
+
+    port = await serve(handler)
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=0.05, handshake_timeout=1)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue()
+    client.set_protocol_queue(queue)
+    async with client:
+        await client.async_connect(lambda _: None, lambda _: None)
+        assert client.connected
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    attempt = next(event for event in events if event.event == "connection_attempt")
+    assert attempt.data == {"handshake_timeout_s": 1}
+    assert any(event.event == "session_ready" for event in events)
+
+
+async def test_malformed_frames_record_size_and_across_header(serve: Any) -> None:
+    """FR-LIB-018: malformed frames are journaled without IMEI or Across content."""
+    truncated = "AA000E" + "00" * 8 + "0136"
+    malformed_across = encode_frame({"wifi_cmd": "62", "imei": "123", "data3": truncated})
+    not_hex = encode_frame({"wifi_cmd": "62", "imei": "123", "data3": "private text"})
+    malformed_outer = b"##00zz{}&&"
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"),
+            {
+                "36": [
+                    malformed_outer,
+                    malformed_across,
+                    not_hex,
+                    across_frame("36", STANDBY_STATUS),
+                ]
+            },
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=1, on_base=True)
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue()
+    client.set_protocol_queue(queue)
+
+    await client.async_get_status()
+
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    malformed = [event.data for event in events if event.event == "malformed_frame"]
+    assert malformed == [
+        {"layer": "outer", "frame_bytes": len(malformed_outer)},
+        {
+            "layer": "across",
+            "reason": "Across frame is too short",
+            "across_chars": len(truncated),
+            "across_header_hex": truncated,
+        },
+        {
+            "layer": "across",
+            "reason": "Across data is not hexadecimal",
+            "across_chars": len("private text"),
+            "across_header_hex": None,
+        },
+    ]
+
+
 async def test_off_base_in_ready_frame_is_tracked(serve: Any) -> None:
     """FR-LIB-004: an OFF_BASE status consumed as the ready frame sets the position."""
     port = await serve(
@@ -1491,6 +1559,44 @@ async def test_skipped_probe_records_push_envelope_reply(serve: Any) -> None:
     assert requests == ["36"]
 
 
+@pytest.mark.parametrize("late_push", [True, False])
+async def test_late_status_reply_with_request_serial_restores_probe(
+    serve: Any, *, late_push: bool
+) -> None:
+    """FR-LIB-009, FR-LIB-018: the request serial arriving later clears the late reply."""
+    push_reply = encode_frame(
+        {"wifi_cmd": "62", "imei": "123", "data3": _response_across("36", 99, STANDBY_STATUS)}
+    )
+    late_payload = {
+        "wifi_cmd": "62",
+        "imei": "123",
+        "data3": _response_across("36", 1, STANDBY_STATUS),
+    }
+    if not late_push:
+        late_payload["app_cmd"] = "62"
+    requests: list[str] = []
+    port = await serve(
+        _scripted_kettle(
+            across_frame("A4", b"\x00"), {"36": [push_reply, encode_frame(late_payload)]}, requests
+        )
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=1, on_base=True)
+    client.push_timeout = 0.05
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue()
+    client.set_protocol_queue(queue)
+    async with client:
+        await client.async_connect(lambda _: None, lambda _: None)
+        await client.async_get_status()
+        events: list[ProtocolEvent] = []
+        async with asyncio.timeout(1):
+            while not events or events[-1].event != "status_probe_sent":
+                events.append(await queue.get())
+    late = [event.data for event in events if event.event == "late_status_reply"]
+    assert late == [{"serial": 1, "push_envelope": late_push, "status_reply_pending": False}]
+    assert not any(event.event == "status_probe_skipped" for event in events)
+    assert requests[0] == "36"
+
+
 @pytest.mark.parametrize("renaming", [False, True])
 async def test_probe_runs_during_udp_discovery(serve: Any, *, renaming: bool) -> None:
     """FR-LIB-009: UDP discovery and name read-back do not suppress a TCP probe."""
@@ -2340,6 +2446,7 @@ async def test_persistent_nack_survives_malformed_buffered_status(serve: Any) ->
 async def test_persistent_handshake_timeout_releases_socket(serve: Any) -> None:
     kettle = FakeKettle({}, init=False)
     client = await _client(serve, kettle, client_timeout=0.02)
+    client.handshake_timeout = 0.02
     with pytest.raises(AppKettleTimeoutError):
         await client.async_connect(lambda _: None, lambda _: None)
     await asyncio.wait_for(kettle.closed.wait(), 1)
