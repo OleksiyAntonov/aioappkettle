@@ -18,6 +18,6 @@ concurrency:
 jobs:
   # Runs the Makefile contract: lint, test, build and documentation.
   ci:
-    uses: OleksiyAntonov/belaypin/.github/workflows/reusable-ci.yml@v0.2.1
+    uses: OleksiyAntonov/belaypin/.github/workflows/reusable-ci.yml@v0.3.0
     with:
       coverage: coverage.xml

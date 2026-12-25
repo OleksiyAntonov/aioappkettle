@@ -8,7 +8,7 @@ MARKDOWNLINT ?= npx --yes markdownlint-cli2@0.24.2
 # English and German dictionaries; the German one is imported by cspell.json.
 CSPELL ?= npx --yes -p cspell@10.7.0 -p @cspell/dict-de-de@4.1.5 cspell
 
-.PHONY: help setup ci-deps markdownlint spell lint format typecheck reuse test traceability traceability-check docs docs-serve check build clean \
+.PHONY: help setup ci-deps markdownlint spell lint format typecheck reuse test traceability traceability-check audit docs docs-serve check build clean \
 	version-show version-check version-bump version-major version-minor version-patch
 
 help: ## Show available targets
@@ -48,6 +48,9 @@ traceability: ## Regenerate the traceability matrix and src/aioappkettle/require
 
 traceability-check: ## Fail if the matrix or requirements manifest is stale or inconsistent
 	$(UV) run belaypin trace --check
+
+audit: ## Check the GitHub repository settings (read-only, needs gh)
+	$(UV) run belaypin audit
 
 version-show: ## Show the library version
 	$(UV) run belaypin version show

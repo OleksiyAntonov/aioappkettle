@@ -35,7 +35,7 @@ Changelog = "https://github.com/OleksiyAntonov/aioappkettle/blob/main/CHANGELOG.
 
 [dependency-groups]
 # Requirements traceability and versioning (published on PyPI).
-process = ["belaypin==0.2.1"]
+process = ["belaypin==0.3.0"]
 test = [
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
@@ -164,6 +164,11 @@ snapshot = { file = "docs/requirements/ha-appkettle.json", repository = "Oleksiy
 file = "src/aioappkettle/requirements.json"
 package = "aioappkettle"
 owner = "Library"
+
+[tool.belaypin.audit]
+repository = "OleksiyAntonov/aioappkettle"
+reviewer = "OleksiyAntonov"
+release-environment = "pypi"
 
 [tool.belaypin.version]
 name = "aioappkettle"

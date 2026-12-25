@@ -15,7 +15,7 @@ concurrency:
 jobs:
   # Checks the release tag and every requirement, then runs make check.
   build:
-    uses: OleksiyAntonov/belaypin/.github/workflows/reusable-release-build.yml@v0.2.1
+    uses: OleksiyAntonov/belaypin/.github/workflows/reusable-release-build.yml@v0.3.0
 
   # PyPI Trusted Publishing does not accept reusable workflows, so this job
   # stays here. Maintainer approval of its environment gates every
@@ -38,7 +38,7 @@ jobs:
 
   publish:
     needs: pypi
-    uses: OleksiyAntonov/belaypin/.github/workflows/reusable-publish.yml@v0.2.1
+    uses: OleksiyAntonov/belaypin/.github/workflows/reusable-publish.yml@v0.3.0
     permissions:
       contents: write
       pages: write

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Oleksiy Antonov
 # SPDX-License-Identifier: Apache-2.0
 # Changes here will be overwritten by Copier; update with `copier update`.
-_commit: v0.2.1
+_commit: v0.3.0
 _src_path: gh:OleksiyAntonov/belaypin
 author: Oleksiy Antonov
 description: Asynchronous local-only client for AppKettle Wi-Fi kettles

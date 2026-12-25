@@ -13,6 +13,9 @@ The format follows
 
 ## [Unreleased]
 
+- Build and release with belaypin 0.3.0; `make audit` checks the GitHub
+  repository settings read-only. The library itself is unchanged.
+
 - Clear a possible late API 36 reply when a frame with the outstanding
   request serial arrives, so the silence probe is no longer skipped for the
   rest of the session after a push answered the status request.

@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   codeql:
-    uses: OleksiyAntonov/belaypin/.github/workflows/reusable-codeql.yml@v0.2.1
+    uses: OleksiyAntonov/belaypin/.github/workflows/reusable-codeql.yml@v0.3.0
     permissions:
       security-events: write
       packages: read
