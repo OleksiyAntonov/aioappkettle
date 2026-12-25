@@ -36,12 +36,15 @@ Commit and push changes to `origin/dev`, then open a pull request with base
 
 The `main` ruleset requires these GitHub Actions checks:
 
-- `lint`
-- `test`
-- `build`
-- `Build documentation`
+- `ci / lint`
+- `ci / test (ubuntu-latest)`
+- `ci / build`
+- `ci / Build documentation`
 
-The `build` job runs after `lint` and `test`. The PR branch must be up to date
+The jobs come from the reusable workflows of
+[belaypin](https://github.com/OleksiyAntonov/belaypin), pinned to a release
+tag; GitHub names each check `<caller job> / <job>`. The `build` job runs
+after `lint` and `test`. The PR branch must be up to date
 with `main` before it can merge. The ruleset requires zero approving reviews
 and does not require Code Owner approval, so solo development is supported.
 Code scanning results and Code Quality are also enforced by the ruleset; the

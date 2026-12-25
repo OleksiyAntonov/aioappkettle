@@ -35,7 +35,7 @@ Changelog = "https://github.com/OleksiyAntonov/aioappkettle/blob/main/CHANGELOG.
 
 [dependency-groups]
 # Requirements traceability and versioning (published on PyPI).
-process = ["belaypin==0.1.2"]
+process = ["belaypin==0.2.1"]
 test = [
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",

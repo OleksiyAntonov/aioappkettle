@@ -106,10 +106,14 @@ Both publishing workflows start manually: *Actions → TestPyPI* or
 
 They then check the version and run tests. Both workflows refuse stale
 traceability output or any library requirement not marked `Verified`.
-The production workflow builds both the Python distributions and the
-documentation before publishing. The documentation title shows `vX.Y.Z`,
-which is checked against the tag. A PR or a merge to `main` may build the
-docs for validation but does not deploy them.
+The production workflow uses the belaypin reusable release build, which runs
+`make check` (including the Python distributions and the documentation)
+before publishing. The PyPI job stays in `release.yml`, because PyPI Trusted
+Publishing does not accept reusable workflows; approval of its `pypi`
+environment gates PyPI, the GitHub release and GitHub Pages. The
+documentation title shows `vX.Y.Z`, which is checked against the tag. A PR
+or a merge to `main` may build the docs for validation but does not deploy
+them.
 
 | Workflow | Environment | Target |
 | --- | --- | --- |

@@ -16,7 +16,7 @@ Requires [uv](https://docs.astral.sh/uv/), Python 3.14.2 or newer and
 
 ```bash
 make setup   # uv sync --python 3.14
-make check   # lint, spell check, tests with coverage, traceability, docs
+make check   # lint, spell check, tests with coverage, traceability, build, docs
 make spell   # English and German spell check only
 make docs-serve  # documentation preview at http://127.0.0.1:8000
 ```

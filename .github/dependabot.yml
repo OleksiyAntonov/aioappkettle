@@ -13,5 +13,5 @@ updates:
     schedule:
       interval: weekly
     groups:
-      dev-tools:
+      python-tools:
         patterns: ["*"]

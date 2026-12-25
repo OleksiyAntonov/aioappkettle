@@ -8,7 +8,7 @@ MARKDOWNLINT ?= npx --yes markdownlint-cli2@0.24.2
 # English and German dictionaries; the German one is imported by cspell.json.
 CSPELL ?= npx --yes -p cspell@10.7.0 -p @cspell/dict-de-de@4.1.5 cspell
 
-.PHONY: help setup markdownlint spell lint format typecheck reuse test traceability traceability-check docs docs-serve check build clean \
+.PHONY: help setup ci-deps markdownlint spell lint format typecheck reuse test traceability traceability-check docs docs-serve check build clean \
 	version-show version-check version-bump version-major version-minor version-patch
 
 help: ## Show available targets
@@ -16,6 +16,9 @@ help: ## Show available targets
 
 setup: ## Create the virtual environment with all dev dependencies
 	$(UV) sync --python $(PY)
+
+ci-deps: ## CI: install the locked dependencies without changing lock files
+	$(UV) sync --locked --python $(PY)
 
 lint: ## Run ruff lint and format checks
 	$(UV) run ruff check .
@@ -38,7 +41,7 @@ reuse: ## Check SPDX license headers (REUSE)
 	$(UV) run reuse lint
 
 test: ## Run tests with coverage
-	$(UV) run pytest --cov --cov-report=term
+	$(UV) run pytest --cov --cov-report=term --cov-report=xml
 
 traceability: ## Regenerate the traceability matrix and src/aioappkettle/requirements.json
 	$(UV) run belaypin trace
@@ -71,10 +74,12 @@ docs: ## Build the documentation site (warnings are errors)
 docs-serve: ## Serve the documentation with live reload on http://127.0.0.1:8000
 	$(UV) run sphinx-autobuild docs docs/_build/html
 
-check: lint markdownlint spell typecheck reuse test traceability-check version-check docs ## Run every local quality gate
+check: lint markdownlint spell typecheck reuse test traceability-check version-check build docs ## Run every local quality gate
 
-build: ## Build the sdist and wheel
+build: ## Build the sdist and wheel into dist/ and check the wheel ships the requirements manifest
+	rm -rf dist
 	$(UV) build
+	unzip -l dist/*.whl | grep -q 'aioappkettle/requirements.json'
 
 clean: ## Remove build and cache artifacts
 	rm -rf dist build .mypy_cache .ruff_cache .pytest_cache .coverage htmlcov docs/_build

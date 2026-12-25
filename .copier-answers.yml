@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Oleksiy Antonov
+# SPDX-License-Identifier: Apache-2.0
+# Changes here will be overwritten by Copier; update with `copier update`.
+_commit: v0.2.1
+_src_path: gh:OleksiyAntonov/belaypin
+author: Oleksiy Antonov
+description: Asynchronous local-only client for AppKettle Wi-Fi kettles
+distribution: aioappkettle
+github_owner: OleksiyAntonov
+kind: python-library
+license: Apache-2.0
+package: aioappkettle
+project_name: aioappkettle
+release_environment: pypi
+repository: aioappkettle
+year: '2026'

@@ -33,8 +33,7 @@ jobs:
       - run: uv run belaypin trace --require-verified
       - run: uv run belaypin version check
       - run: uv run pytest
-      - run: uv build
-      - run: unzip -l dist/*.whl | grep -q 'aioappkettle/requirements.json'
+      - run: make build
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: dist
