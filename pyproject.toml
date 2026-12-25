@@ -158,7 +158,7 @@ prefixes = ["NFR-*"]
 package = "ha-appkettle"
 title = "System"
 needs = true
-snapshot = { file = "docs/requirements/ha-appkettle.json", repository = "OleksiyAntonov/ha-appkettle", ref = "2fb88032a4fc1bbaeea0883f45f0329a21d1e0fbbd606c0835f4aaa208e51c22", path = "docs/requirements/requirements.json" }
+snapshot = { file = "docs/requirements/ha-appkettle.json", repository = "OleksiyAntonov/ha-appkettle", ref = "v0.3.0", path = "docs/requirements/requirements.json" }
 
 [tool.belaypin.trace.export]
 file = "src/aioappkettle/requirements.json"

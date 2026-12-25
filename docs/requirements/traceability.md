@@ -32,12 +32,12 @@ repository ([ownership](index.md#ownership)).
 
 | Need | Statement | Refined by |
 | --- | --- | --- |
-| STK-001 | As a user I want to see the kettle's temperature, water volume and state in HA. (`ha-appkettle` 2fb88032a4fc1bbaeea0883f45f0329a21d1e0fbbd606c0835f4aaa208e51c22) | FR-LIB-001, FR-LIB-002, FR-LIB-004, FR-LIB-007, FR-LIB-008, FR-LIB-009, FR-LIB-017, FR-LIB-019, NFR-PERF-002 |
-| STK-002 | As a user I want to start and stop boiling from HA dashboards and automations. (`ha-appkettle` 2fb88032a4fc1bbaeea0883f45f0329a21d1e0fbbd606c0835f4aaa208e51c22) | FR-LIB-005, FR-LIB-019 |
-| STK-003 | As a user I want everything to work without cloud services or extra servers. (`ha-appkettle` 2fb88032a4fc1bbaeea0883f45f0329a21d1e0fbbd606c0835f4aaa208e51c22) | FR-LIB-002, FR-LIB-003, FR-LIB-006, FR-LIB-009, FR-LIB-010, FR-LIB-013, NFR-PERF-002 |
-| STK-004 | As a user I want the kettle to never heat unless I deliberately asked for it. (`ha-appkettle` 2fb88032a4fc1bbaeea0883f45f0329a21d1e0fbbd606c0835f4aaa208e51c22) | FR-LIB-005, FR-LIB-007, FR-LIB-009, FR-LIB-011, FR-LIB-012, FR-LIB-014, FR-LIB-015, FR-LIB-016, FR-LIB-017, FR-LIB-019, FR-LIB-020 |
-| STK-005 | As the maintainer I want to publish the integration via HACS and keep it eligible for HA Core. (`ha-appkettle` 2fb88032a4fc1bbaeea0883f45f0329a21d1e0fbbd606c0835f4aaa208e51c22) | FR-LIB-010, FR-LIB-011, FR-LIB-018 |
-| STK-007 | As the maintainer I want every user to confirm network isolation and accept the risks of use before a kettle is added. (`ha-appkettle` 2fb88032a4fc1bbaeea0883f45f0329a21d1e0fbbd606c0835f4aaa208e51c22) | FR-LIB-013 |
+| STK-001 | As a user I want to see the kettle's temperature, water volume and state in HA. (`ha-appkettle` v0.3.0) | FR-LIB-001, FR-LIB-002, FR-LIB-004, FR-LIB-007, FR-LIB-008, FR-LIB-009, FR-LIB-017, FR-LIB-019, NFR-PERF-002 |
+| STK-002 | As a user I want to start and stop boiling from HA dashboards and automations. (`ha-appkettle` v0.3.0) | FR-LIB-005, FR-LIB-019 |
+| STK-003 | As a user I want everything to work without cloud services or extra servers. (`ha-appkettle` v0.3.0) | FR-LIB-002, FR-LIB-003, FR-LIB-006, FR-LIB-009, FR-LIB-010, FR-LIB-013, NFR-PERF-002 |
+| STK-004 | As a user I want the kettle to never heat unless I deliberately asked for it. (`ha-appkettle` v0.3.0) | FR-LIB-005, FR-LIB-007, FR-LIB-009, FR-LIB-011, FR-LIB-012, FR-LIB-014, FR-LIB-015, FR-LIB-016, FR-LIB-017, FR-LIB-019, FR-LIB-020 |
+| STK-005 | As the maintainer I want to publish the integration via HACS and keep it eligible for HA Core. (`ha-appkettle` v0.3.0) | FR-LIB-010, FR-LIB-011, FR-LIB-018 |
+| STK-007 | As the maintainer I want every user to confirm network isolation and accept the risks of use before a kettle is added. (`ha-appkettle` v0.3.0) | FR-LIB-013 |
 
 ## Requirements to design and verification
 

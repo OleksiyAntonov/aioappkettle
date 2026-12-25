@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "OleksiyAntonov/ha-appkettle",
-    "ref": "2fb88032a4fc1bbaeea0883f45f0329a21d1e0fbbd606c0835f4aaa208e51c22",
+    "ref": "v0.3.0",
     "path": "docs/requirements/requirements.json",
     "sha256": "4797439a1f218d1154781bb57704846bd423b882a090aa3aad5589013c9a9cfa"
   },
