@@ -40,7 +40,7 @@ jobs:
       - run: uv run sphinx-build -W --keep-going -b html docs docs/_build/html
       - run: uv build
       - run: unzip -l dist/*.whl | grep -q 'aioappkettle/requirements.json'
-      - uses: actions/upload-pages-artifact@v5.0.0
+      - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: docs/_build/html
       - uses: actions/upload-artifact@v7.0.2
