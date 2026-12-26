@@ -64,7 +64,8 @@ additional 45-second push grace period. Only the observed push envelope
 (`wifi_cmd` `62` without `app_cmd`) can reset the silence deadline; serials
 and explicit status replies cannot. Even after a push, a possible late
 API 36 reply prevents another probe on the same connection until an
-API 36 frame carrying the outstanding request serial arrives. A failed
+API 36 frame carrying the outstanding request serial arrives within
+90 seconds. A failed
 probe or expired grace period closes the session. The library never
 automatically replays a command. The default timeout for an exchange is
 10 seconds; opening a persistent session until the first Across frame allows

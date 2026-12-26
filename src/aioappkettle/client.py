@@ -58,6 +58,10 @@ from .models import KettleDeviceInfo, KettleInfo, KettleState, KettleStatus, Pro
 
 _READ_CHUNK = 1024
 _MAX_SERIAL = 0xFF
+# Observed late API 36 replies arrived within about 32 s (OP-15); a later frame with
+# the request serial is the kettle's own push counter, which cycles through
+# all serials, so it no longer clears the possible late reply.
+_LATE_STATUS_REPLY_WINDOW = 90.0
 _ACTIVE_STATES = frozenset({KettleState.HEATING, KettleState.KEEP_WARM})
 _HEATING_APIS = frozenset({Api.KETTLE_ON, Api.START_BOIL, Api.START_KEEP_WARM})
 _LOGGER = logging.getLogger(__name__)
@@ -144,9 +148,10 @@ class _Session:
         # Newest status received on this session, decoded once per frame in
         # receive order (FR-LIB-004).
         self.latest_status: KettleStatus | None = None
-        # Serials of API 36 requests that may still receive a late reply: a
-        # timed-out read or one completed by a push with another serial.
-        self._pending_status_serials: set[int] = set()
+        # Serials of API 36 requests that may still receive a late reply (a
+        # timed-out read or one completed by a push with another serial),
+        # mapped to the monotonic time the possible late reply was recorded.
+        self._pending_status_serials: dict[int, float] = {}
         self._status_reply_conflicts = False
 
     @property
@@ -154,18 +159,30 @@ class _Session:
         return bool(self._pending_status_serials)
 
     def _expect_late_status_reply(self, serial: int) -> None:
-        self._pending_status_serials.add(serial)
+        self._pending_status_serials[serial] = time.monotonic()
 
     def _settle_late_status_reply(self, reply: AcrossReply, *, push_envelope: bool) -> None:
-        """Clear a possible late status reply once its request serial arrives (FR-LIB-009)."""
-        if reply.serial in self._pending_status_serials:
-            self._pending_status_serials.discard(reply.serial)
+        """Clear a possible late status reply when its serial arrives in time (FR-LIB-009)."""
+        expected_at = self._pending_status_serials.get(reply.serial)
+        if expected_at is None:
+            return
+        age_s = round(time.monotonic() - expected_at, 3)
+        if age_s > _LATE_STATUS_REPLY_WINDOW:
             self._record_protocol(
-                "late_status_reply",
+                "late_status_reply_ignored",
                 serial=reply.serial,
+                age_s=age_s,
                 push_envelope=push_envelope,
-                status_reply_pending=self._status_reply_pending,
             )
+            return
+        del self._pending_status_serials[reply.serial]
+        self._record_protocol(
+            "late_status_reply",
+            serial=reply.serial,
+            age_s=age_s,
+            push_envelope=push_envelope,
+            status_reply_pending=self._status_reply_pending,
+        )
 
     def _check_identity(self, imei: object) -> None:
         """Remember the IMEI the kettle reports and reject another kettle (FR-LIB-011)."""

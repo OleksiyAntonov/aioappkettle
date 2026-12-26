@@ -305,10 +305,12 @@ including during the probe or behind a buffered command reply. An explicit
 status reply neither extends the grace period nor restores the probe budget.
 A push does not authorize another probe on a connection with a possible
 late API 36 reply. The session remembers each outstanding API 36 request
-serial; an identity-validated API 36 frame carrying that serial clears it
-(OP-15). A pushed one updates status as usual; a non-push one is still
-discarded. A coincidental kettle push serial can clear it early; the
-consequence is a possibly earlier probe, not a status from a stale reply.
+serial; an identity-validated API 36 frame carrying that serial within
+90 s clears it (OP-15). A pushed one updates status as usual; a non-push one
+is still discarded. A later match is ignored and journaled, because the
+kettle's push counter cycles through all serials. A coincidental match
+within the window can still clear it early; the consequence is a possibly
+earlier probe, not a status from a stale reply.
 If the probe or the grace period expires, the session is invalidated.
 The reader never waits for the client lock. An idle TCP session can probe
 while UDP discovery or rename read-back holds that lock. A TCP request
@@ -525,5 +527,5 @@ them; only those affecting the library are listed here.
 | OP-11 | The owner's discovery captures show zero-based field 3 `0.4.9` and field 4 `&&1`. A later HA read reports MCU `1.2` via API 33, separately from registry firmware `0.4.9`. Field 4 is not the literal API 33 version on this kettle; its meaning remains unknown. | FR-LIB-006, FR-LIB-017 |
 | OP-12 | The vendor app's discovery suffix is reported as weekday `W`, while this client sends `-1` and other reference clients send `-2`. Owner-kettle replies have been observed for `-1`; do not change the probe without new evidence. | FR-LIB-003 |
 | OP-13 | In 18 distinct archived API 36 frames (one 19-second window), raw content offset 1 (immediately following `C8`) was `00` during heating and ready. This is consistent with, but does not establish, the reported normal-mode meaning. Other mode values remain unverified; no schedule APIs were sent for this check. | FR-LIB-004 |
-| OP-15 | Protocol journal 2026-12-21 to 12-25 (library 0.4.1, one kettle): 39 API 36 requests were first answered by a push with another serial. In 38 the request serial arrived later on the same connection, always with the push envelope, usually within 0.1–7 s after three buffered pushes and in three cases after about 32 s. Keeping the reply pending until disconnection caused 37 skipped probes and reconnections. The kettle push serial is its own counter (mostly +3), so a coincidental match is possible. Handshakes: 23 attempts failed at the 10 s limit while 19 succeeded after 8–10 s. | FR-LIB-002, FR-LIB-009 |
+| OP-15 | Protocol journal 2026-12-21 to 12-25 (library 0.4.1, one kettle): 39 API 36 requests were first answered by a push with another serial. In 38 the request serial arrived later on the same connection, always with the push envelope, usually within 0.1–7 s after three buffered pushes and in three cases after about 32 s. Keeping the reply pending until disconnection caused 37 skipped probes and reconnections. The kettle push serial is its own counter (mostly +3), so a coincidental match is possible. Handshakes: 23 attempts failed at the 10 s limit while 19 succeeded after 8–10 s. A dev-bundle journal (2026-12-25/26) showed a push counter stepping +1 per second reach a pending request serial 18 minutes after the request, so a match is accepted only within 90 s. | FR-LIB-002, FR-LIB-009 |
 | OP-14 | Six archived initial API A4 frames began with `41`, `4B`, `80`, `9F`, `D3` and `F7`. The first byte is not a fixed `C8`. The remaining layout is unverified, so A4 remains an identity frame, not a status source. | FR-LIB-006 |

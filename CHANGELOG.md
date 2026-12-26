@@ -17,11 +17,13 @@ The format follows
   repository settings read-only. The library itself is unchanged.
 
 - Clear a possible late API 36 reply when a frame with the outstanding
-  request serial arrives, so the silence probe is no longer skipped for the
-  rest of the session after a push answered the status request.
+  request serial arrives within 90 s, so the silence probe is no longer
+  skipped for the rest of the session after a push answered the status
+  request. Later matches come from the kettle's push counter and are ignored.
 - `AppKettleClient(handshake_timeout=20.0)` bounds opening a persistent
   session separately from the 10-second request timeout.
-- The protocol journal records `late_status_reply`, the handshake timeout of
+- The protocol journal records `late_status_reply` and
+  `late_status_reply_ignored` with their age, the handshake timeout of
   each connection attempt and the size, parser reason and Across header of
   malformed frames.
 

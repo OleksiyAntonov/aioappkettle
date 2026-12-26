@@ -1592,9 +1592,48 @@ async def test_late_status_reply_with_request_serial_restores_probe(
             while not events or events[-1].event != "status_probe_sent":
                 events.append(await queue.get())
     late = [event.data for event in events if event.event == "late_status_reply"]
-    assert late == [{"serial": 1, "push_envelope": late_push, "status_reply_pending": False}]
+    assert len(late) == 1
+    assert late[0]["age_s"] >= 0
+    assert {key: value for key, value in late[0].items() if key != "age_s"} == {
+        "serial": 1,
+        "push_envelope": late_push,
+        "status_reply_pending": False,
+    }
     assert not any(event.event == "status_probe_skipped" for event in events)
     assert requests[0] == "36"
+
+
+async def test_request_serial_after_late_reply_window_keeps_reply_pending(
+    serve: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-LIB-009, FR-LIB-018: a push counter reaching the serial later does not clear it."""
+    monkeypatch.setattr("aioappkettle.client._LATE_STATUS_REPLY_WINDOW", -1.0)
+    push_reply = encode_frame(
+        {"wifi_cmd": "62", "imei": "123", "data3": _response_across("36", 99, STANDBY_STATUS)}
+    )
+    counter_push = encode_frame(
+        {"wifi_cmd": "62", "imei": "123", "data3": _response_across("36", 1, STANDBY_STATUS)}
+    )
+    requests: list[str] = []
+    port = await serve(
+        _scripted_kettle(across_frame("A4", b"\x00"), {"36": [push_reply, counter_push]}, requests)
+    )
+    client = AppKettleClient("127.0.0.1", "123", port=port, timeout=1, on_base=True)
+    client.push_timeout = 0.05
+    queue: asyncio.Queue[ProtocolEvent] = asyncio.Queue()
+    client.set_protocol_queue(queue)
+    async with client:
+        await client.async_connect(lambda _: None, lambda _: None)
+        await client.async_get_status()
+        events: list[ProtocolEvent] = []
+        async with asyncio.timeout(1):
+            while not events or events[-1].event != "status_probe_skipped":
+                events.append(await queue.get())
+    ignored = [event.data for event in events if event.event == "late_status_reply_ignored"]
+    assert [(data["serial"], data["push_envelope"]) for data in ignored] == [(1, True)]
+    assert not any(event.event == "late_status_reply" for event in events)
+    assert events[-1].data["status_reply_pending"] is True
+    assert requests == ["36"]
 
 
 @pytest.mark.parametrize("renaming", [False, True])
