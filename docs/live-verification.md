@@ -290,7 +290,7 @@ No further boundary writes are needed for the selected application policy.
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
 | FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |
-| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection; request timeout keeps the session and a queued stop is sent and acknowledged on it. Natural push silence on an open session: one read-only probe at the 45 s deadline, probe timeout, session replacement and resumed pushes; matching-serial push completed a status read without reconnect; 14 h stable session (see Overnight push-silence evidence). | Malformed status, 45 s watchdog, no command replay, release on exit, late reply discarded; only the observed push envelope rearms recovery in loopback tests | None required for release; recovery by a successful probe has not occurred and is recorded if observed (owner-accepted test-only evidence). |
+| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection; request timeout keeps the session and a queued stop is sent and acknowledged on it. Natural push silence on an open session: one read-only probe at the 45 s deadline, probe timeout, session replacement and resumed pushes; matching-serial push completed a status read without reconnect; 14 h stable session (see Overnight push-silence evidence). Window journal 2026-12-26/27: 43 late request serials cleared the pending reply within 0.002–14.3 s, and a match after 174 s was ignored as designed (see Late-reply window journal). | Malformed status, 45 s watchdog, no command replay, release on exit, late reply discarded; only the observed push envelope rearms recovery in loopback tests | None required for release; recovery by a successful probe has not occurred and is recorded if observed (owner-accepted test-only evidence). |
 | FR-LIB-010 | Setup by DNS name; wrong DNS name and IP address rejected on reconfiguration | IPv6, URLs and invalid IPv4 rejected; resolution at every connection | — |
 | FR-LIB-011 | Real IMEI in the kettle's TCP frames (shown as serial number) | Missing or foreign IMEI, later frame with another IMEI | — |
 | FR-LIB-012 | Owner-run HA status/control and name operations used the supported APIs; archived HA logs showed matching API/serial request-reply pairs for APIs 39, 3A, 41, 42 and 4A (OP-10). | Inspection confirms the client call sites use only APIs 33, 36, 39, 3A, 41, 42, 45 and 4A; encoder tests reject all other API codes, and discovery tests cover the probe. Forbidden and out-of-scope requests are not sent for live verification. | — |
@@ -620,3 +620,35 @@ the new code) and captured the journal from 2026-12-25 17:54 to 2026-12-26
   observed. FR-LIB-018 is therefore `Verified`; the new `age_s` field and
   `late_status_reply_ignored` event are journal fields of the FR-LIB-009
   window and are confirmed by its pending live check.
+
+## Late-reply window journal
+
+The owner installed the dev bundle with the 90 s late-reply window and
+captured the journal from 2026-12-26 12:50 to 2026-12-27 13:51 UTC: two
+files, 21,996 events, 10,597 status events, no heartbeat.
+`library_version` still reads `0.4.1`; `late_status_reply` carrying `age_s`
+identifies the new code.
+
+- **FR-LIB-002:** All 55 connection attempts recorded
+  `handshake_timeout_s: 20.0`.
+- **FR-LIB-009:** 43 `late_status_reply` events, all in the push envelope,
+  arrived 0.002–14.3 s after the possible late reply was recorded and
+  cleared it (`status_reply_pending: false`). In each case the next silence
+  deadline sent a probe on the same connection instead of skipping it. The
+  push envelope does not distinguish replies from pushes, because the kettle
+  also sends replies in it. The kettle's own push serials advanced by 1–3;
+  none of the 43 request serials continued the preceding push serial, so
+  none was a counter coincidence. In the 14.3 s case, status request 40 and
+  the following API 33 request 41 had both timed out. Their serials then
+  arrived 9 ms apart, before the push counter continued from 20 with 22, 25
+  and 28. API 33 is only sent as a reply, so the two frames were genuine late
+  replies. The push counter reached 40 on its own 81 s later, after the
+  reply had already been cleared. One match
+  after 174 s was recorded as `late_status_reply_ignored`; the reply stayed
+  pending, and the next deadline recorded `status_probe_skipped` with
+  `status_reply_pending: true` and replaced the session. Two further skips
+  followed a status request that timed out without any frame carrying its
+  serial, as designed. All 38 completed probes reported `push_resumed`.
+- **FR-LIB-018:** `late_status_reply` and `late_status_reply_ignored`
+  carried `serial`, `age_s` and `push_envelope` as specified. No
+  `malformed_frame` occurred.
