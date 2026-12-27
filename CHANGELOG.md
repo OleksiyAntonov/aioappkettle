@@ -13,6 +13,8 @@ The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-27
+
 - Build and release with belaypin 0.3.0; `make audit` checks the GitHub
   repository settings read-only. The library itself is unchanged.
 
