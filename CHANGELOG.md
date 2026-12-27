@@ -13,6 +13,12 @@ The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-27
+
+- Build and release with belaypin 0.4.0; `make audit` also checks the
+  Makefile targets. The Makefile targets follow the belaypin template order.
+  The library itself is unchanged.
+
 ## [0.4.2] - 2026-12-27
 
 - Build and release with belaypin 0.3.0; `make audit` checks the GitHub

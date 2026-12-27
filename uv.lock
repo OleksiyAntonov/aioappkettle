@@ -64,7 +64,7 @@ test = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "belaypin", specifier = "==0.3.0" },
+    { name = "belaypin", specifier = "==0.4.0" },
     { name = "furo", specifier = "==2025.12.19" },
     { name = "mypy", specifier = "==2.5.0" },
     { name = "myst-parser", specifier = "==5.2.1" },
@@ -90,7 +90,7 @@ lint = [
     { name = "reuse", specifier = "==6.3.0" },
     { name = "ruff", specifier = "==0.17.8" },
 ]
-process = [{ name = "belaypin", specifier = "==0.3.0" }]
+process = [{ name = "belaypin", specifier = "==0.4.0" }]
 test = [
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-asyncio", specifier = "==1.5.0" },
@@ -217,11 +217,11 @@ wheels = [
 
 [[package]]
 name = "belaypin"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/09/22/adc778b64d938afb9dcfb00db5da8a2ec6d9f4bb79534c91a7faeee97b3f/belaypin-0.3.0.tar.gz", hash = "sha256:cde799a97b09c256b7430926c7c0c1098056351b16983028db6da3394042b77b", size = 22307, upload-time = "2026-12-25T21:20:19.253Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f1/88/2a191c2abb274614e05d36af3ccd35d08061f6d5300270280a956bf5b94d/belaypin-0.4.0.tar.gz", hash = "sha256:cc891a9db8fcbd8ac510765f0651675da3ebabcfffb17acbfa485f3799983a13", size = 23647, upload-time = "2026-12-27T15:35:49.906Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a8/fd/bc1d83dbf80a8186fa2754d67b747b56b000e04c5ef3a5ce17ee66964173/belaypin-0.3.0-py3-none-any.whl", hash = "sha256:a1b8e0fbbb9fdeeeb7fc7bee915c2a9a8e0ce4d5cacd9f0c700c64659851a395", size = 25709, upload-time = "2026-12-25T21:20:18.196Z" },
+    { url = "https://files.pythonhosted.org/packages/83/ff/ea69f680ddb7165782294ef6a813fefe6a146f726324ce831c158f855cf4/belaypin-0.4.0-py3-none-any.whl", hash = "sha256:ff6d166d545ef2f093b2eb3511a9889f373e167cf9f91d5e21bf6e26a3671c78", size = 27571, upload-time = "2026-12-27T15:35:48.784Z" },
 ]
 
 [[package]]
