@@ -17,18 +17,19 @@ the README "Used by" line.
 | --- | --- |
 | `src/aioappkettle/` | Library (all protocol and socket code). Published to PyPI. |
 | `src/aioappkettle/requirements.json` | Generated library requirements manifest, shipped in the package. |
-| `tests/` | Library tests (loopback servers, mocked UDP); `tests/scripts/` tests the tooling. |
+| `tests/` | Library tests (loopback servers, mocked UDP). |
 | `docs/requirements/` | Library requirements (overview in `index.md`). |
 | `docs/design.md` | Protocol, architecture and detailed design. |
 | `docs/live-verification.md` | Owner-run live verification record per requirement. |
 | `docs/conf.py`, `docs/index.md` | Sphinx documentation site (MyST Markdown). |
-| `.github/workflows/` | CI, docs (GitHub Pages) and release (PyPI). |
+| `.github/workflows/` | Callers of the belaypin reusable workflows: CI (including docs), CodeQL and release (PyPI job kept locally); TestPyPI. |
 
 ## Commands
 
 Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
 
 - `make setup` — `uv sync --python 3.14`
+- `make ci-deps` — CI: `uv sync --locked`, never changing the lock file
 - `make lint` / `make format` — ruff
 - `make markdownlint` / `make spell` — Markdown lint and cspell (English and
   German); add project terms to the `words` list in `cspell.json`
@@ -38,6 +39,8 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
   every socket except loopback tests that opt in with `socket_enabled`
 - `make traceability` / `make traceability-check` — regenerate or check the
   traceability matrix and `src/aioappkettle/requirements.json`
+- `make build` — sdist and wheel in `dist/`; fails if the wheel lacks
+  `aioappkettle/requirements.json`
 - `make docs` — Sphinx site with warnings as errors; `make docs-serve`
   previews it
 - `make version-show` / `make version-check` — show or check the version
@@ -128,8 +131,8 @@ Use `uv` with Python 3.14.2+. `make check` must pass before you finish:
     equal `__version__`; only the user creates tags. Tags do not publish:
     the PyPI and TestPyPI workflows start manually and run only from the
     highest `vX.Y.Z` tag, which must be on `main` and equal `__version__`
-    (`scripts/versioning.py release-tag`).
+    (`belaypin version release-tag`).
     Public release requires fresh traceability outputs and every library
     requirement marked exactly `Verified` against recorded evidence
-    (`scripts/traceability.py --require-verified`); routine CI may check
+    (`belaypin trace --require-verified`); routine CI may check
     work in progress without requiring all statuses to be `Verified`.

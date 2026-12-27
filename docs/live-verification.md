@@ -290,7 +290,7 @@ No further boundary writes are needed for the selected application policy.
 | FR-LIB-006 | Discovery reply fields, base flag and raw level, unicast probe | Malformed replies, missing fields, other IMEI | — |
 | FR-LIB-007 | Reachability check during reconfiguration | No bytes sent; reuse of a healthy session | — |
 | FR-LIB-008 | Not applicable (calculation only) | Interpolation, clamping, extrapolation, storage | — |
-| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection; request timeout keeps the session and a queued stop is sent and acknowledged on it. Natural push silence on an open session: one read-only probe at the 45 s deadline, probe timeout, session replacement and resumed pushes; matching-serial push completed a status read without reconnect; 14 h stable session (see Overnight push-silence evidence). | Malformed status, 45 s watchdog, no command replay, release on exit, late reply discarded; only the observed push envelope rearms recovery in loopback tests | None required for release; recovery by a successful probe has not occurred and is recorded if observed (owner-accepted test-only evidence). |
+| FR-LIB-009 | Pushed status in all observed states; connection loss after unplugging the base and reconnection; request timeout keeps the session and a queued stop is sent and acknowledged on it. Natural push silence on an open session: one read-only probe at the 45 s deadline, probe timeout, session replacement and resumed pushes; matching-serial push completed a status read without reconnect; 14 h stable session (see Overnight push-silence evidence). Window journal 2026-12-26/27: 43 late request serials cleared the pending reply within 0.002–14.3 s, and a match after 174 s was ignored as designed (see Late-reply window journal). | Malformed status, 45 s watchdog, no command replay, release on exit, late reply discarded; only the observed push envelope rearms recovery in loopback tests | None required for release; recovery by a successful probe has not occurred and is recorded if observed (owner-accepted test-only evidence). |
 | FR-LIB-010 | Setup by DNS name; wrong DNS name and IP address rejected on reconfiguration | IPv6, URLs and invalid IPv4 rejected; resolution at every connection | — |
 | FR-LIB-011 | Real IMEI in the kettle's TCP frames (shown as serial number) | Missing or foreign IMEI, later frame with another IMEI | — |
 | FR-LIB-012 | Owner-run HA status/control and name operations used the supported APIs; archived HA logs showed matching API/serial request-reply pairs for APIs 39, 3A, 41, 42 and 4A (OP-10). | Inspection confirms the client call sites use only APIs 33, 36, 39, 3A, 41, 42, 45 and 4A; encoder tests reject all other API codes, and discovery tests cover the probe. Forbidden and out-of-scope requests are not sent for live verification. | — |
@@ -299,7 +299,7 @@ No further boundary writes are needed for the selected application policy.
 | FR-LIB-015 | Not applicable: dangerous command must never be sent | Encoder rejects API 35, alternative hex spellings and arbitrary payloads; inspection confirms no client operation or override | None; no live test permitted |
 | FR-LIB-016 | Not applicable: unsupported operations are excluded | Encoder rejects 46, 3F, 52, 53 and 3E, alternative hex spellings and arbitrary payloads; no client operation, override or re-pairing exception | None; local-only verification |
 | FR-LIB-017 | Owner-run HA startup: one empty API 33 request on the existing session, reply serial `2` matching the request, reply content redacted in Core logs. HA diagnostics reported MCU `1.2`, `2400 W` nominal and a redacted Wi-Fi name; the enabled Wi-Fi sensor had a value. Earlier manual diagnostic confirmed the `C8` reply and Wi-Fi name. | Standalone API 33 and public raw-return path, bad acknowledgements and malformed fields | — |
-| FR-LIB-018 | Owner-run HA protocol journal (schema 1): capture start/stop, connection attempts, TCP connected, session ready/closed/failed, KeepConnect sent/echo, request sent/timeout, received API/serial/size/acknowledgement, every pushed status including unchanged repeats, malformed frame and status timeout events with wall-clock and monotonic timestamps and session numbers; a search found no IMEI, IP address, SSID, raw frame or response content. That journal predates the recovery probe events. Recovery journal: `status_timeout`, `status_probe_sent`, `status_probe_timeout` with the starting `timeout_s`, `session_failed`/`session_closed` and the next session in order, with timestamps and session numbers and no private fields (see Overnight push-silence evidence). | Queue overflow loss marker, passive attach/detach without added traffic or file I/O; probe send, completion, timeout and grace-expiry events in loopback tests, including the original probe timeout when configuration changes during the probe | None required for release; `status_probe_completed` and `status_probe_grace_expired` have not occurred and are recorded if observed (owner-accepted test-only evidence). |
+| FR-LIB-018 | Owner-run HA protocol journal (schema 1): capture start/stop, connection attempts, TCP connected, session ready/closed/failed, KeepConnect sent/echo, request sent/timeout, received API/serial/size/acknowledgement, every pushed status including unchanged repeats, malformed frame and status timeout events with wall-clock and monotonic timestamps and session numbers; a search found no IMEI, IP address, SSID, raw frame or response content. That journal predates the recovery probe events. Recovery journal: `status_timeout`, `status_probe_sent`, `status_probe_timeout` with the starting `timeout_s`, `session_failed`/`session_closed` and the next session in order, with timestamps and session numbers and no private fields (see Overnight push-silence evidence). Journal 2026-12-25/26: `handshake_timeout_s` on every connection attempt and `late_status_reply` with `serial`, `push_envelope` and `status_reply_pending` (see Dev-bundle journal for the late-reply and handshake changes). | Queue overflow loss marker, passive attach/detach without added traffic or file I/O; probe send, completion, timeout and grace-expiry events in loopback tests, including the original probe timeout when configuration changes during the probe; `malformed_frame` layer, size, parser reason and Across header without content; `late_status_reply` and `late_status_reply_ignored` with `age_s` | None required for release; `status_probe_completed` and `status_probe_grace_expired` have not occurred and are recorded if observed (owner-accepted test-only evidence). The owner accepted the loopback tests for the `malformed_frame` fields (2026-12-26); a live occurrence is recorded if observed. `age_s` and `late_status_reply_ignored` are confirmed with the FR-LIB-009 window check. |
 | FR-LIB-019 | Owner-run HA rename and exact name read-back; private diagnostics also covered matching API/serial C8, hyphens, 32/33 ASCII bytes and 32 UTF-8 bytes | Public API validation, prefixes, serialized read-back, mismatches, wrong serial, no retry, privacy | — |
 | FR-LIB-020 | Not applicable: excluded operations must never be sent | Encoder rejects every API outside the eight-code allowlist, including arbitrary payloads, aliases and unknown codes; no smart-config sender exists | None; local-only verification |
 | NFR-PERF-002 | Probe sent 45 s after the last push, timed out after 10 s; close after 5 s and reconnect in about 0.2 s (see Overnight push-silence evidence). | Request timeout bounds probe send and receive; reader expires after one push grace interval without a confirmed push; a caller shares one deadline across probe waiting, replacement and its own requests without cancelling an independent probe | None required for release; grace timing after a successful probe has not occurred (owner-accepted test-only evidence). |
@@ -551,3 +551,104 @@ these cases for release. Do not force them on the kettle.
   library version `0.4.0`, not the exact build. Discarding an overlong frame
   without changing base position is verified by a loopback regression test,
   not by a live recurrence.
+
+## Released integration installation
+
+On 2026-12-21, the owner reported installing the released `appkettle` 0.2.1
+integration, which pins `aioappkettle` 0.4.1. This records deployment only;
+no post-install behavior checks or new protocol capture were reported. The
+overlong API 36 regression remains verified by the loopback test, not by a
+live recurrence.
+
+## Released-version journal
+
+The owner captured the protocol journal of the released 0.4.1 library from
+2026-12-21 23:44 to 2026-12-25 17:12 UTC: seven captures, 77,428 events, push
+timeout 45 s, no heartbeat. The kettle was operated by hand.
+
+- **FR-LIB-004:** All 38,046 status frames had 11 bytes of API 36 content; no
+  `malformed_status_length` was recorded. Off-base status occurred only when
+  the kettle was lifted. Standby after lifting retained the last confirmed
+  position as designed.
+- **FR-LIB-005:** Both wake (41) and boil (39) requests were acknowledged.
+  Ten heating cycles began from ready without a request, consistent with the
+  kettle's own button.
+- **FR-LIB-009, FR-LIB-018:** Push intervals had a median of 8 s, a p99 of
+  24 s and a maximum of 54 s; 39 exceeded the 45 s deadline. All 38 completed
+  probes reported `push_resumed`. 28 probes timed out and were replaced by a
+  new session. Of 74 session failures, 42 followed `status_probe_skipped`
+  with `status_reply_pending: true`; 37 of those came after a probe answered
+  first by a push with another serial. In 38 of 39 such cases the request
+  serial arrived later in a push envelope (OP-15). The library now clears the
+  possible late reply when that serial arrives; this is verified by a
+  loopback test, not yet on the kettle.
+- **FR-LIB-002:** 23 handshakes failed exactly at the 10 s timeout, while 19
+  succeeded after 8–10 s. Persistent sessions now use a separate 20 s
+  handshake timeout; its effect on the kettle is not yet verified.
+- **FR-LIB-018:** One Across-layer `malformed_frame` occurred while the kettle
+  was set on its base. The event carried no size or header, so its cause is
+  unknown. The journal now records the frame size and, for the Across layer,
+  the parser reason and header bytes without content.
+
+## Dev-bundle journal for the late-reply and handshake changes
+
+The owner installed a development bundle of commit `aca955d` (journal
+`library_version` still reads `0.4.1`; `handshake_timeout_s: 20` identifies
+the new code) and captured the journal from 2026-12-25 17:54 to 2026-12-26
+12:34 UTC: five captures, 14,918 events, 7,391 status events, no heartbeat.
+
+- **FR-LIB-002:** All 11 connection attempts recorded
+  `handshake_timeout_s: 20.0` and succeeded. One handshake took 10.11 s and
+  would have failed at the former 10 s limit; the others took 0.2–5.5 s.
+- **FR-LIB-009:** Five silence probes timed out and were replaced by a new
+  session; none was answered on the silent session. Two status requests made
+  at session start timed out after 10 s. After the first, no frame with its
+  serial arrived and the next silence deadline recorded
+  `status_probe_skipped` with `status_reply_pending: true`, as designed. After
+  the second, `late_status_reply` (serial 10, push envelope) was recorded
+  18 minutes later, while pushes arrived once per second with consecutive
+  serials 3 to 14. That frame was the kettle's own push counter reaching the
+  request serial, not a late reply. A genuine late reply clearing the
+  pending state was not observed, and the coincidental match is far more
+  likely than assumed because the push counter cycles through all serials.
+  The owner chose to accept a match only within 90 s of recording the
+  possible late reply; later matches are journaled as
+  `late_status_reply_ignored`. This change needs a new journal.
+- **FR-LIB-018:** `late_status_reply` carried the expected fields. No
+  `malformed_frame` occurred. The owner accepted the loopback test as
+  evidence for the malformed-frame fields; a live occurrence is recorded if
+  observed. FR-LIB-018 is therefore `Verified`; the new `age_s` field and
+  `late_status_reply_ignored` event are journal fields of the FR-LIB-009
+  window and are confirmed by its pending live check.
+
+## Late-reply window journal
+
+The owner installed the dev bundle with the 90 s late-reply window and
+captured the journal from 2026-12-26 12:50 to 2026-12-27 13:51 UTC: two
+files, 21,996 events, 10,597 status events, no heartbeat.
+`library_version` still reads `0.4.1`; `late_status_reply` carrying `age_s`
+identifies the new code.
+
+- **FR-LIB-002:** All 55 connection attempts recorded
+  `handshake_timeout_s: 20.0`.
+- **FR-LIB-009:** 43 `late_status_reply` events, all in the push envelope,
+  arrived 0.002–14.3 s after the possible late reply was recorded and
+  cleared it (`status_reply_pending: false`). In each case the next silence
+  deadline sent a probe on the same connection instead of skipping it. The
+  push envelope does not distinguish replies from pushes, because the kettle
+  also sends replies in it. The kettle's own push serials advanced by 1–3;
+  none of the 43 request serials continued the preceding push serial, so
+  none was a counter coincidence. In the 14.3 s case, status request 40 and
+  the following API 33 request 41 had both timed out. Their serials then
+  arrived 9 ms apart, before the push counter continued from 20 with 22, 25
+  and 28. API 33 is only sent as a reply, so the two frames were genuine late
+  replies. The push counter reached 40 on its own 81 s later, after the
+  reply had already been cleared. One match
+  after 174 s was recorded as `late_status_reply_ignored`; the reply stayed
+  pending, and the next deadline recorded `status_probe_skipped` with
+  `status_reply_pending: true` and replaced the session. Two further skips
+  followed a status request that timed out without any frame carrying its
+  serial, as designed. All 38 completed probes reported `push_resumed`.
+- **FR-LIB-018:** `late_status_reply` and `late_status_reply_ignored`
+  carried `serial`, `age_s` and `push_envelope` as specified. No
+  `malformed_frame` occurred.

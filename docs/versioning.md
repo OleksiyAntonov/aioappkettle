@@ -68,7 +68,7 @@ released state of `main`; it publishes nothing by itself.
    ```bash
    make traceability
    make check
-   uv run python scripts/traceability.py --require-verified
+   uv run belaypin trace --require-verified
    ```
 
    Commit the checked release candidate. Before protection is enabled, you
@@ -102,14 +102,18 @@ Both publishing workflows start manually: *Actions → TestPyPI* or
 - the tagged commit is contained in `main`;
 - the tag equals `v` plus `__version__`;
 - the tag is the highest `vX.Y.Z` tag of the repository
-  (`git tag --list | python scripts/versioning.py release-tag vX.Y.Z`).
+  (`git tag --list | belaypin version release-tag vX.Y.Z`).
 
 They then check the version and run tests. Both workflows refuse stale
 traceability output or any library requirement not marked `Verified`.
-The production workflow builds both the Python distributions and the
-documentation before publishing. The documentation title shows `vX.Y.Z`,
-which is checked against the tag. A PR or a merge to `main` may build the
-docs for validation but does not deploy them.
+The production workflow uses the belaypin reusable release build, which runs
+`make check` (including the Python distributions and the documentation)
+before publishing. The PyPI job stays in `release.yml`, because PyPI Trusted
+Publishing does not accept reusable workflows; approval of its `pypi`
+environment gates PyPI, the GitHub release and GitHub Pages. The
+documentation title shows `vX.Y.Z`, which is checked against the tag. A PR
+or a merge to `main` may build the docs for validation but does not deploy
+them.
 
 | Workflow | Environment | Target |
 | --- | --- | --- |
