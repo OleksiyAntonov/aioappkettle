@@ -8,7 +8,7 @@ MARKDOWNLINT ?= npx --yes markdownlint-cli2@0.24.2
 # English and German dictionaries; the German one is imported by cspell.json.
 CSPELL ?= npx --yes -p cspell@10.7.0 -p @cspell/dict-de-de@4.1.5 cspell
 
-.PHONY: help setup ci-deps markdownlint spell lint format typecheck reuse test traceability traceability-check audit docs docs-serve check build clean \
+.PHONY: help setup ci-deps lint markdownlint spell format typecheck reuse test build traceability traceability-check audit docs docs-serve check clean \
 	version-show version-check version-bump version-major version-minor version-patch
 
 help: ## Show available targets
@@ -42,6 +42,11 @@ reuse: ## Check SPDX license headers (REUSE)
 
 test: ## Run tests with coverage
 	$(UV) run pytest --cov --cov-report=term --cov-report=xml
+
+build: ## Build the sdist and wheel into dist/ and check the wheel ships the requirements manifest
+	rm -rf dist
+	$(UV) build
+	unzip -l dist/*.whl | grep -q 'aioappkettle/requirements.json'
 
 traceability: ## Regenerate the traceability matrix and src/aioappkettle/requirements.json
 	$(UV) run belaypin trace
@@ -78,11 +83,6 @@ docs-serve: ## Serve the documentation with live reload on http://127.0.0.1:8000
 	$(UV) run sphinx-autobuild docs docs/_build/html
 
 check: lint markdownlint spell typecheck reuse test traceability-check version-check build docs ## Run every local quality gate
-
-build: ## Build the sdist and wheel into dist/ and check the wheel ships the requirements manifest
-	rm -rf dist
-	$(UV) build
-	unzip -l dist/*.whl | grep -q 'aioappkettle/requirements.json'
 
 clean: ## Remove build and cache artifacts
 	rm -rf dist build .mypy_cache .ruff_cache .pytest_cache .coverage htmlcov docs/_build
